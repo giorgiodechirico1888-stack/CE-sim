@@ -10,7 +10,7 @@
   "requires": { "devices": ["ventilator", "monitor"] },
   "seed": 20261204,
   "initialPatient": "adult-ards-moderate",
-  "initialDeviceSettings": { "ventilator": { "mode": "VCV", "vtMl": 450, "rrPerMin": 16, "peepCmH2O": 5, "fio2": 0.5 } },
+  "initialDeviceSettings": { "ventilator": { "mode": "VCV", "vtMl": 450, "rrPerMin": 16, "peepCmH2O": 5, "fio2Pct": 50 } },
   "objectives": ["低酸素アラームに気づき、原因を評価する", "PEEP/FiO2 を段階的に調整し、Pplat を安全域に保つ"],
   "timeline": [
     { "atS": 30, "action": "patient.ramp", "target": "respiratory.shuntFraction", "value": 0.35, "durationS": 60 },
