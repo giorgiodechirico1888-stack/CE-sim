@@ -1,0 +1,47 @@
+import type { DeviceModule } from '../../../core/device';
+import { VENT as K } from './params';
+import {
+  initVentState, minuteVA, onVentSettingsChange, stepVentilatorN, validateVentSettings, ventAlarms,
+  type VentSettings, type VentState,
+} from './ventilator';
+
+export * from './ventilator';
+
+const ventilator: DeviceModule<VentState, VentSettings> = {
+  id: 'ventilator',
+  init: initVentState,
+  validate: validateVentSettings,
+  onSettingsChange: onVentSettingsChange,
+  step(patient, state, settings, dtMs) {
+    return stepVentilatorN(patient, state, settings, Math.round(dtMs / (K.dtS.value * 1000)));
+  },
+  effects(patient, s, set) {
+    const last = s.last;
+    // vent-sim sendMonitor(): 換気が止まっていて呼気 CO2 がまだ無いときは EtCO2 を出さない（ここでは 0）
+    const etco2 = s.circuitOpen && s.co2max < 1 ? 0 : (s.etco2 ?? 0);
+    return {
+      physiology: {
+        alveolarVentilationLpm: minuteVA(patient, s),
+        fio2: set.fio2Pct / 100,
+        peepCmH2O: set.peepCmH2O,
+        // vent-sim targets(): 呼吸記録が無いときは 8 cmH2O
+        meanAirwayPressureCmH2O: last ? last.Pmean : 8,
+        autoPeepCmH2O: last ? last.autoPEEP : 0,
+        apnea: s.circuitOpen,
+        holdPaco2Rise: s.offEnd !== null && s.t - s.offEnd < K.paco2HoldAfterApneaS.value,
+      },
+      patient: {
+        respiratory: {
+          pawCmH2O: s.Paw,
+          flowLps: s.Qm,
+          volumeAboveFrcMl: s.V * 1000,
+          autoPeepCmH2O: last ? last.autoPEEP : 0,
+        },
+        gasExchange: { fio2: set.fio2Pct / 100, etco2MmHg: etco2 },
+      },
+    };
+  },
+  alarms: (_patient, s, set) => ventAlarms(s, set),
+};
+
+export default ventilator;

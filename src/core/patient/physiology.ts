@@ -5,7 +5,7 @@ import type { PatientState } from './types';
  * 共通生理モデル（ガス交換・循環）。vent-sim index.html の sat / shunt / targets / relax（sat・shunt・targets・relax）を純関数へ移植。
  * 換気の入力（肺胞換気量・平均気道内圧など）は気道を担当する機器が effects として渡す。
  * 未移植（後続 Phase）: 疾患・ケアによるシャント加算（硬化・痰・吸引・気胸等）、リクルートメント、APRV の時間平均圧、
- * ウィーニング疲労、緊張性気胸・RM 中の循環変化、再開後 30 秒の PaCO2 上昇抑制（人工呼吸器側の換気窓の都合）。
+ * ウィーニング疲労、緊張性気胸・RM 中の循環変化。
  */
 export interface PhysiologyInputs {
   alveolarVentilationLpm: number;
@@ -14,6 +14,8 @@ export interface PhysiologyInputs {
   meanAirwayPressureCmH2O: number;
   autoPeepCmH2O: number;
   apnea: boolean;
+  /** 換気再開直後、肺胞換気量の窓に無呼吸の空白が残る間は PaCO2 を上げない（VS relax()） */
+  holdPaco2Rise?: boolean;
 }
 
 const clamp = (x: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, x));
@@ -117,7 +119,9 @@ export function stepPhysiology(patient: PatientState, inp: PhysiologyInputs, dtS
 
   const paco2 = inp.apnea
     ? Math.min(M.paco2MaxMmHg.value, g.paco2MmHg + M.apneaPaco2RiseMmHgPerS.value * dtS)
-    : g.paco2MmHg + (t.paco2MmHg - g.paco2MmHg) * k(M.tauPaco2S.value);
+    : inp.holdPaco2Rise && t.paco2MmHg > g.paco2MmHg
+      ? g.paco2MmHg
+      : g.paco2MmHg + (t.paco2MmHg - g.paco2MmHg) * k(M.tauPaco2S.value);
   const pao2 = g.pao2MmHg + (t.pao2MmHg - g.pao2MmHg) * k(M.tauPao2S.value);
   const map = c.mapMmHg + (t.mapMmHg - c.mapMmHg) * k(M.tauCirculationS.value);
   const hr = c.hrBpm + (t.hrBpm - c.hrBpm) * k(M.tauCirculationS.value);

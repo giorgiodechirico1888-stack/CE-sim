@@ -85,7 +85,24 @@ describe('vent-sim 参照実装との一致（golden）', () => {
     }
   });
 
-  // 無呼吸「解除後 30 秒」の PaCO2 上昇抑制は人工呼吸器側の責務として未移植（physiology.ts 冒頭）
+  it('換気再開後の PaCO2 上昇抑制（holdPaco2Rise）は参照の offEnd 判定と一致', () => {
+    const c: Case = { type: 'normal', PEEP: 5, FiO2: 50, VA: 1, Pmean: 8, autoPEEP: 0 };
+    const ref = makeVentSimGas(c);
+    let p = createPatient('adult-normal');
+    const inp = (apnea: boolean, hold: boolean): PhysiologyInputs => ({
+      alveolarVentilationLpm: c.VA, fio2: 0.5, peepCmH2O: 5, meanAirwayPressureCmH2O: 8, autoPeepCmH2O: 0, apnea, holdPaco2Rise: hold,
+    });
+    let offEnd = -1e9;
+    for (let i = 0; i < 1200; i++) {
+      const apnea = i < 300;
+      ref.io.apnea = apnea;
+      const t = i * 0.1;
+      if (apnea) offEnd = t;
+      p = stepPhysiology(p, inp(apnea, !apnea && t - offEnd < 30), 0.1);
+      ref.step(0.1);
+      expect(p.gasExchange.paco2MmHg).toBeCloseTo(ref.gas.PaCO2, 9);
+    }
+  });
 });
 
 describe('境界値・決定論', () => {
