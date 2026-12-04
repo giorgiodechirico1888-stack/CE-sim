@@ -1,0 +1,60 @@
+/**
+ * 生理モデルの定数。値はすべて vent-sim index.html（main #17）からの移植で、挙動保存のため変更していない。
+ * spec: spec_verified（出典で確認済み）/ edu_model（教育用近似、根拠あり）/ unverified_placeholder
+ * 出典の「VS 関数名」は vent-sim index.html（main #17）の関数。式の評価は vent-sim docs/development/ventilator-model.md。
+ */
+export interface Param {
+  value: number;
+  unit: string;
+  spec: 'spec_verified' | 'edu_model' | 'unverified_placeholder';
+  source: string;
+}
+
+const p = (value: number, unit: string, spec: Param['spec'], source: string): Param => ({ value, unit, spec, source });
+
+export const PHYSIOLOGY = {
+  // ---- ガス交換 ----
+  alveolarVentilationConst: p(0.863, 'mmHg·L/mL', 'edu_model', '肺胞換気式 PaCO2 = 0.863·VCO2/VA（VS targets()）'),
+  paco2MinMmHg: p(15, 'mmHg', 'unverified_placeholder', 'クリップ下限（VS targets()）'),
+  paco2MaxMmHg: p(150, 'mmHg', 'unverified_placeholder', 'クリップ上限（VS targets()）'),
+  alveolarGasConstMmHg: p(713, 'mmHg', 'edu_model', '肺胞気式 (760−47)（VS targets()）'),
+  respiratoryQuotient: p(0.8, '-', 'edu_model', '肺胞気式の呼吸商（VS targets()）'),
+  pao2FloorMmHg: p(20, 'mmHg', 'unverified_placeholder', 'PAO2 の下限（VS targets()）'),
+  hemoglobinGPerDl: p(14, 'g/dL', 'edu_model', 'HB（VS HB・sat()）'),
+  o2BindingMlPerG: p(1.34, 'mL/g', 'edu_model', '酸素含量式（VS targets()）'),
+  o2SolubilityMlPerDlMmHg: p(0.003, 'mL/dL/mmHg', 'edu_model', '酸素含量式（VS targets()）'),
+  avO2DiffMlPerDl: p(5, 'mL/dL', 'unverified_placeholder', 'シャント式の a-v 酸素含量較差（VS targets()）'),
+  minVentilationLpm: p(0.25, 'L/min', 'unverified_placeholder', 'minuteVA の下限（VS minuteVA()）'),
+  // ---- シャント（PEEP 依存）。docs では "rough teaching approximation"・要専門家確認 ----
+  shuntRefPeepCmH2O: p(5, 'cmH2O', 'unverified_placeholder', 'shunt() の基準 PEEP（VS shunt()）'),
+  shuntPeepDecayCmH2O: p(5, 'cmH2O', 'unverified_placeholder', 'shunt() の指数減衰の尺度（VS shunt()）'),
+  shuntSlopeRecruitablePerCmH2O: p(0.03, '/cmH2O', 'unverified_placeholder', 'PEEP<5 で虚脱しやすい肺の傾き（VS shunt()）'),
+  shuntSlopeStablePerCmH2O: p(0.008, '/cmH2O', 'unverified_placeholder', 'PEEP<5 で虚脱しにくい肺の傾き（VS shunt()）'),
+  shuntClipMinFraction: p(0.02, '-', 'unverified_placeholder', 'シャント率クリップ下限（VS shunt()）'),
+  shuntClipMaxFraction: p(0.65, '-', 'unverified_placeholder', 'シャント率クリップ上限（VS shunt()）'),
+  // ---- 酸塩基 ----
+  pkaBicarbonate: p(6.1, '-', 'edu_model', 'Henderson–Hasselbalch（VS phOf()）。教科書の頁が付くまで edu_model'),
+  co2SolubilityMMolPerMmHg: p(0.03, 'mmol/L/mmHg', 'edu_model', 'Henderson–Hasselbalch（VS phOf()）。教科書の頁が付くまで edu_model'),
+  // ---- 循環（教育用の経験式。MAP に下限がない: vent-sim B-08） ----
+  baselineMapMmHg: p(93, 'mmHg', 'unverified_placeholder', 'targets() の MAP 基準値（VS targets()）'),
+  mapPmeanThresholdCmH2O: p(10, 'cmH2O', 'unverified_placeholder', 'VS targets()'),
+  mapPerPmeanMmHgPerCmH2O: p(1.6, 'mmHg/cmH2O', 'unverified_placeholder', 'VS targets()'),
+  mapPerAutoPeepMmHgPerCmH2O: p(3, 'mmHg/cmH2O', 'unverified_placeholder', 'VS targets()'),
+  hypercapniaThresholdMmHg: p(45, 'mmHg', 'unverified_placeholder', 'VS targets()'),
+  mapPerPaco2MmHgPerMmHg: p(0.25, '-', 'unverified_placeholder', 'VS targets()'),
+  mapHypoxiaThresholdPct: p(85, '%', 'unverified_placeholder', 'VS targets()'),
+  mapPerHypoxiaMmHgPerPct: p(0.8, 'mmHg/%', 'unverified_placeholder', 'VS targets()'),
+  baselineHrBpm: p(78, '/min', 'unverified_placeholder', 'targets() の HR 基準値（VS targets()）'),
+  hrHypoxiaThresholdPct: p(92, '%', 'unverified_placeholder', 'VS targets()'),
+  hrPerHypoxiaBpmPerPct: p(1.6, '/min/%', 'unverified_placeholder', 'VS targets()'),
+  hrPerPaco2BpmPerMmHg: p(0.5, '/min/mmHg', 'unverified_placeholder', 'VS targets()'),
+  hrHypotensionThresholdMmHg: p(90, 'mmHg', 'unverified_placeholder', 'VS targets()'),
+  hrPerHypotensionBpmPerMmHg: p(0.7, '/min/mmHg', 'unverified_placeholder', 'VS targets()'),
+  pulsePressureMmHg: p(40, 'mmHg', 'unverified_placeholder', 'SBP/DBP 分配用（CE-sim 追加。vent-sim は MAP のみ）'),
+  // ---- 応答の時定数・無呼吸 ----
+  tauPaco2S: p(60, 's', 'unverified_placeholder', 'relax() k(60)（VS relax()）'),
+  tauPao2S: p(25, 's', 'unverified_placeholder', 'relax() k(25)（VS relax()）'),
+  tauCirculationS: p(10, 's', 'unverified_placeholder', 'relax() k(10)（VS relax()）'),
+  settleIterations: p(60, '回', 'edu_model', '開始時の定常化の反復回数（VS settleGas()）'),
+  apneaPaco2RiseMmHgPerS: p(0.1, 'mmHg/s', 'unverified_placeholder', '無呼吸時 約 6 mmHg/min（VS relax()）'),
+} as const satisfies Record<string, Param>;

@@ -1,0 +1,60 @@
+/**
+ * PatientState の TS 型。正本は schemas/patient-state.schema.json（変更時は両方を同じ変更で更新）。
+ * shortcut: TrackedValue（値＋出所＋仕様区分）は使わず数値のみ。仕様区分は params.ts 側で管理。UI でバッジを値ごとに出す段階で導入する。
+ */
+export interface PatientState {
+  schemaVersion: '0.1.0';
+  tMs: number;
+  demographics: {
+    patientType: 'adult' | 'child' | 'neonate';
+    sex: 'M' | 'F';
+    ageY: number;
+    heightCm: number;
+    weightKg: number;
+    pbwKg?: number;
+  };
+  respiratory: {
+    airwaySource: 'spontaneous' | 'ventilator' | 'anesthesia' | 'manual';
+    complianceMlPerCmH2O: number;
+    resistanceCmH2OPerLps: number;
+    spontaneousEffortCmH2O?: number;
+    spontaneousRrPerMin?: number;
+    pawCmH2O?: number;
+    flowLps?: number;
+    volumeAboveFrcMl?: number;
+    autoPeepCmH2O?: number;
+    leakLpsPerCmH2O?: number;
+    deadSpaceMl?: number;
+    shuntFraction?: number;
+    shuntBaseFraction?: number;
+    shuntMinFraction?: number;
+    shuntRecruitable?: boolean;
+  };
+  gasExchange: {
+    fio2: number;
+    paco2MmHg: number;
+    pao2MmHg: number;
+    spo2Pct: number;
+    etco2MmHg: number;
+    ph?: number;
+    hco3MEqPerL?: number;
+    vco2MlPerMin?: number;
+  };
+  circulation: {
+    hrBpm: number;
+    sbpMmHg: number;
+    dbpMmHg: number;
+    mapMmHg: number;
+    cvpMmHg?: number;
+    coLPerMin?: number;
+    tempC?: number;
+    perfusionIndex?: number;
+  };
+  cardiacElectrical: {
+    rhythm: string;
+    intrinsicRateBpm?: number;
+    stMm?: number;
+    pvcPerMin?: number;
+  };
+  extensions?: Record<string, Record<string, unknown>>;
+}

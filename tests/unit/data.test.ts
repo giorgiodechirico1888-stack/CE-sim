@@ -49,4 +49,11 @@ describe('validateRegistries の検出力', () => {
     r.scenarioFiles = { ...r.scenarioFiles, [key]: { ...(r.scenarioFiles[key] as object), status: 'published' } };
     expect(validateRegistries(r).join()).toMatch(/scenario ards-peep-titration: \/status/);
   });
+
+  it('存在しない患者プリセットを検出する', () => {
+    const r = base();
+    const key = 'scenarios/ards-peep-titration.json';
+    r.scenarioFiles = { ...r.scenarioFiles, [key]: { ...(r.scenarioFiles[key] as object), initialPatient: 'nope' } };
+    expect(validateRegistries(r).join()).toMatch(/患者プリセット nope が無い/);
+  });
 });
