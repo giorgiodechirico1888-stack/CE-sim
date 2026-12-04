@@ -1,0 +1,87 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ce-sim/scenario/0.1.0",
+  "title": "Scenario (DRAFT)",
+  "description": "Hosp-sim の checklist（avoid/recoveredBy/deadline）、CathLab の supervision、rrt-sim の confirmed/assumption を統合",
+  "type": "object",
+  "required": ["id", "version", "title", "status", "requires", "seed", "initialPatient", "objectives", "timeline", "checklist", "reflection"],
+  "additionalProperties": false,
+  "properties": {
+    "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
+    "version": { "type": "string" },
+    "title": { "type": "string" },
+    "status": { "enum": ["draft", "under_review", "approved"], "description": "approved 以外は教員モードのみ実行可。承認は人間のみ" },
+    "review": {
+      "type": "object",
+      "properties": {
+        "reviewedAt": { "type": "string", "format": "date" },
+        "reviewerRole": { "type": "string", "description": "氏名ではなく役割（例: 臨床工学技士教員）" },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["claim", "basis"],
+            "properties": {
+              "claim": { "type": "string" },
+              "basis": { "enum": ["confirmed", "assumption"] },
+              "source": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    "roles": { "type": "array", "items": { "type": "string" }, "description": "多職種シナリオの役割（CE, Ns, Dr...）。単独演習では [\"CE\"]" },
+    "requires": {
+      "type": "object",
+      "required": ["devices"],
+      "properties": { "devices": { "type": "array", "items": { "type": "string" }, "minItems": 1 } }
+    },
+    "seed": { "type": "integer" },
+    "initialPatient": { "type": "string", "description": "患者プリセット ID（src/core/patient/presets）" },
+    "initialDeviceSettings": { "type": "object", "additionalProperties": { "type": "object" } },
+    "objectives": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
+    "timeline": {
+      "type": "array",
+      "description": "予約された病態変化・機器トラブル",
+      "items": {
+        "type": "object",
+        "required": ["atS", "action"],
+        "properties": {
+          "atS": { "type": "number", "minimum": 0 },
+          "when": { "type": "string", "description": "条件トリガ（atS の代替。式言語は別途定義）" },
+          "action": { "enum": ["patient.set", "patient.ramp", "device.fault", "message"] },
+          "target": { "type": "string" },
+          "value": {},
+          "durationS": { "type": "number" }
+        }
+      }
+    },
+    "checklist": {
+      "type": "array",
+      "description": "イベントバス購読型採点",
+      "items": {
+        "type": "object",
+        "required": ["id", "event", "points", "why"],
+        "properties": {
+          "id": { "type": "string" },
+          "event": { "type": "string", "description": "照合する event_type と条件（例: device.setting.change:ventilator.peep>=10）" },
+          "kind": { "enum": ["do", "avoid"], "default": "do" },
+          "deadlineS": { "type": "number" },
+          "recoveredBy": { "type": "string" },
+          "points": { "type": "number" },
+          "why": { "type": "string", "description": "フィードバックで示す根拠" },
+          "role": { "type": "string" },
+          "supervision": { "enum": ["independent", "under_direction", "not_in_scope"], "description": "業務範囲（CathLab scope_of_practice 由来）" }
+        }
+      }
+    },
+    "reflection": {
+      "type": "object",
+      "required": ["beforeResults"],
+      "properties": {
+        "beforeResults": { "type": "array", "items": { "type": "string" }, "description": "結果開示前に答える問い（確信度含む）" },
+        "afterResults": { "type": "array", "items": { "type": "string" } }
+      }
+    }
+  }
+}

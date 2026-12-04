@@ -1,0 +1,28 @@
+{
+  "id": "ards-peep-titration",
+  "version": "0.1.0",
+  "title": "ARDS 患者の低酸素血症：PEEP・FiO2 調整（MVP サンプル）",
+  "status": "draft",
+  "review": { "items": [
+    { "claim": "PEEP 上昇でシャント率が低下し SpO2 が改善する", "basis": "assumption", "source": "要専門家確認（vent-sim ventilator-model.md の shunt モデル）" }
+  ] },
+  "roles": ["CE"],
+  "requires": { "devices": ["ventilator", "monitor"] },
+  "seed": 20261204,
+  "initialPatient": "adult-ards-moderate",
+  "initialDeviceSettings": { "ventilator": { "mode": "VCV", "vtMl": 450, "rrPerMin": 16, "peepCmH2O": 5, "fio2": 0.5 } },
+  "objectives": ["低酸素アラームに気づき、原因を評価する", "PEEP/FiO2 を段階的に調整し、Pplat を安全域に保つ"],
+  "timeline": [
+    { "atS": 30, "action": "patient.ramp", "target": "respiratory.shuntFraction", "value": 0.35, "durationS": 60 },
+    { "atS": 30, "action": "patient.ramp", "target": "respiratory.complianceMlPerCmH2O", "value": 25, "durationS": 60 }
+  ],
+  "checklist": [
+    { "id": "ack-spo2", "event": "device.alarm.ack:SPO2_LOW", "deadlineS": 30, "points": 2, "why": "高優先度アラームは原因評価の前にまず認知する" },
+    { "id": "raise-peep", "event": "device.setting.change:ventilator.peepCmH2O>=8", "points": 3, "why": "肺胞虚脱によるシャントには PEEP で開存を維持する" },
+    { "id": "avoid-high-pplat", "event": "patient.vital.sample:ventilator.pplatCmH2O>30", "kind": "avoid", "points": 3, "why": "Pplat 30 cmH2O 超は人工呼吸器関連肺傷害のリスク" }
+  ],
+  "reflection": {
+    "beforeResults": ["SpO2 低下の原因として最初に何を考えましたか？", "自分の対応にどの程度自信がありますか？（1–5）"],
+    "afterResults": ["次に同じ状況なら、最初の 30 秒で何をしますか？"]
+  }
+}

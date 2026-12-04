@@ -1,0 +1,52 @@
+import { describe, expect, it } from 'vitest';
+import { loadRegistries } from '../../src/core/registry/load';
+import { validateRegistries } from '../../src/core/registry/validate';
+import ventManifest from '../../src/devices/ventilator/manifest.json';
+
+describe('リポジトリ内のレジストリ・manifest・シナリオ', () => {
+  it('すべてスキーマと整合する', () => {
+    expect(validateRegistries(loadRegistries())).toEqual([]);
+  });
+});
+
+describe('validateRegistries の検出力', () => {
+  const base = () => {
+    const r = loadRegistries();
+    return { ...r, manifests: { ...r.manifests }, devices: r.devices.map((d) => ({ ...d })) };
+  };
+
+  it('有効な機器の manifest 欠落を検出する', () => {
+    const r = base();
+    delete r.manifests['src/devices/monitor/manifest.json'];
+    expect(validateRegistries(r).join()).toMatch(/monitor.*manifest/);
+  });
+
+  it('排他グループ外の書き込み衝突を検出する', () => {
+    const r = base();
+    r.manifests['src/devices/monitor/manifest.json'] = {
+      ...(r.manifests['src/devices/monitor/manifest.json'] as object),
+      writes: ['gasExchange.fio2'],
+    };
+    expect(validateRegistries(r).join()).toMatch(/write conflict: gasExchange\.fio2/);
+  });
+
+  it('同じ exclusiveGroup なら同じパスを書いても衝突としない', () => {
+    const r = base();
+    r.devices.push({ id: 'anesthesia2', manifest: 'x/anesthesia2.json', enabled: true, order: 11 });
+    r.manifests['x/anesthesia2.json'] = { ...ventManifest, id: 'anesthesia2' };
+    expect(validateRegistries(r)).toEqual([]);
+  });
+
+  it('シナリオが無効な機器を要求したら検出する', () => {
+    const r = base();
+    r.devices = r.devices.map((d) => (d.id === 'monitor' ? { ...d, enabled: false } : d));
+    expect(validateRegistries(r).join()).toMatch(/機器 monitor が未登録または無効/);
+  });
+
+  it('スキーマ違反（status の不正値）を検出する', () => {
+    const r = base();
+    const key = 'scenarios/ards-peep-titration.json';
+    r.scenarioFiles = { ...r.scenarioFiles, [key]: { ...(r.scenarioFiles[key] as object), status: 'published' } };
+    expect(validateRegistries(r).join()).toMatch(/scenario ards-peep-titration: \/status/);
+  });
+});

@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ce-sim/device-manifest/0.1.0",
+  "title": "DeviceManifest (DRAFT)",
+  "type": "object",
+  "required": ["id", "name", "version", "status", "category", "entry", "reads", "writes", "specStatus"],
+  "additionalProperties": false,
+  "properties": {
+    "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
+    "name": { "type": "string" },
+    "version": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$" },
+    "status": { "enum": ["planned", "experimental", "stable"] },
+    "category": { "enum": ["respiratory", "monitoring", "cardiac", "blood-purification", "infusion", "anesthesia", "other"] },
+    "entry": { "type": "string", "description": "DeviceModule を default export する TS モジュール（src からの相対パス）" },
+    "ui": { "type": "string", "description": "UI パネルのモジュール" },
+    "patientStateRange": { "type": "string", "description": "対応する PatientState の semver 範囲", "default": "^0.1.0" },
+    "reads": { "type": "array", "items": { "type": "string" }, "description": "読む PatientState のパス（例: gasExchange.spo2Pct）" },
+    "writes": { "type": "array", "items": { "type": "string" }, "description": "effects として書くパス。書き込み権表と照合" },
+    "exclusiveGroup": { "type": "string", "description": "同時に 1 台だけ有効なグループ（例: airway）" },
+    "internalStepMs": { "type": "number", "exclusiveMinimum": 0, "description": "機器内部のサブステップ（例: ventilator 1 ms）" },
+    "alarms": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["code", "priority"],
+        "properties": {
+          "code": { "type": "string" },
+          "priority": { "enum": ["high", "medium", "low", "info"] },
+          "source": { "type": "string", "description": "根拠資料（教科書頁・規格条項）" }
+        }
+      }
+    },
+    "specStatus": { "enum": ["spec_verified", "edu_model", "unverified_placeholder"], "description": "機器モデル全体の仕様区分（最も弱い構成要素に合わせる）" },
+    "origin": { "type": "string", "description": "移植元リポジトリとコミット" },
+    "disclaimer": { "type": "string" }
+  }
+}

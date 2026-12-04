@@ -1,0 +1,6 @@
+{
+  "registryVersion": "0.1.0",
+  "scenarios": [
+    { "id": "ards-peep-titration", "file": "scenarios/ards-peep-titration.json", "requires": ["ventilator", "monitor"], "status": "draft" }
+  ]
+}

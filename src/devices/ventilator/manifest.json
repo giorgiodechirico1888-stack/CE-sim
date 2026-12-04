@@ -1,0 +1,22 @@
+{
+  "id": "ventilator",
+  "name": "人工呼吸器",
+  "version": "0.1.0",
+  "status": "experimental",
+  "category": "respiratory",
+  "entry": "devices/ventilator/engine/index.ts",
+  "ui": "devices/ventilator/ui/panel.ts",
+  "patientStateRange": "^0.1.0",
+  "reads": ["respiratory.complianceMlPerCmH2O", "respiratory.resistanceCmH2OPerLps", "respiratory.spontaneousEffortCmH2O", "respiratory.spontaneousRrPerMin", "respiratory.leakLpsPerCmH2O", "demographics.pbwKg", "gasExchange.etco2MmHg"],
+  "writes": ["respiratory.pawCmH2O", "respiratory.flowLps", "respiratory.volumeAboveFrcMl", "respiratory.autoPeepCmH2O", "gasExchange.fio2"],
+  "exclusiveGroup": "airway",
+  "internalStepMs": 1,
+  "alarms": [
+    { "code": "PAW_HIGH", "priority": "high", "source": "vent-sim docs/development/alarm-validation.md" },
+    { "code": "MV_LOW", "priority": "high", "source": "vent-sim docs/development/alarm-validation.md" },
+    { "code": "APNEA", "priority": "high", "source": "vent-sim docs/development/alarm-validation.md" }
+  ],
+  "specStatus": "edu_model",
+  "origin": "vent-sim@main (#17)",
+  "disclaimer": "教育用モデル。実機の挙動・数値を保証しない。"
+}

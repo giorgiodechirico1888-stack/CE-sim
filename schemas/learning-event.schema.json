@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ce-sim/learning-event/0.1.0",
+  "title": "LearningEvent (DRAFT)",
+  "description": "イベントバス上のイベント＝学習ログ 1 行。CathLab_sim cathsim_log_schema の外枠を継承。氏名・学籍番号のフィールドは持たない",
+  "type": "object",
+  "required": ["eventId", "sessionId", "seq", "tsRelMs", "actor", "context", "eventType", "payload"],
+  "additionalProperties": false,
+  "properties": {
+    "eventId": { "type": "string" },
+    "sessionId": { "type": "string" },
+    "seq": { "type": "integer", "minimum": 0 },
+    "tsRelMs": { "type": "integer", "minimum": 0, "description": "シミュレーション時刻（壁時計ではない）" },
+    "wallClock": { "type": "string", "format": "date-time" },
+    "actor": {
+      "type": "object",
+      "required": ["anonId", "role"],
+      "additionalProperties": false,
+      "properties": {
+        "anonId": { "type": "string", "pattern": "^S-[A-Z0-9]{4}-[A-Z0-9]{2}$", "description": "端末内生成の匿名 ID" },
+        "role": { "type": "string" },
+        "consentResearch": { "type": "boolean", "default": false }
+      }
+    },
+    "context": {
+      "type": "object",
+      "required": ["scenarioId", "scenarioVersion", "appVersion"],
+      "properties": {
+        "scenarioId": { "type": "string" },
+        "scenarioVersion": { "type": "string" },
+        "scenarioDigest": { "type": "string", "description": "シナリオ JSON の SHA-256" },
+        "appVersion": { "type": "string" },
+        "seed": { "type": "integer" }
+      }
+    },
+    "eventType": {
+      "enum": [
+        "session.start", "session.end",
+        "device.setting.change", "device.mode.change", "device.power",
+        "device.alarm.raise", "device.alarm.ack", "device.alarm.silence", "device.alarm.clear",
+        "patient.vital.sample",
+        "scenario.trigger", "scenario.check.hit", "scenario.check.miss",
+        "self_assessment.submit", "reflection.submit",
+        "ai.feedback.request", "ai.feedback.shown",
+        "replay.view", "debrief.view"
+      ]
+    },
+    "payload": { "type": "object" },
+    "prevHash": { "type": "string", "description": "改ざん検知用ハッシュチェーン（MEMS-sim 方式、任意）" }
+  }
+}

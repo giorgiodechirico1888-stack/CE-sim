@@ -1,0 +1,122 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ce-sim/patient-state/0.1.0",
+  "title": "PatientState (DRAFT)",
+  "description": "全シミュレータが共有する仮想患者状態。単位はフィールド名に含める。生理状態のみを持ち、機器設定・アラーム閾値は含めない。",
+  "type": "object",
+  "required": ["schemaVersion", "tMs", "demographics", "respiratory", "gasExchange", "circulation", "cardiacElectrical"],
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": { "const": "0.1.0" },
+    "tMs": { "type": "integer", "minimum": 0, "description": "シミュレーション時刻（シナリオ開始からの ms）" },
+    "demographics": {
+      "type": "object",
+      "required": ["patientType", "sex", "ageY", "heightCm", "weightKg"],
+      "properties": {
+        "patientType": { "enum": ["adult", "child", "neonate"] },
+        "sex": { "enum": ["M", "F"] },
+        "ageY": { "type": "number", "minimum": 0, "maximum": 120 },
+        "heightCm": { "type": "number", "minimum": 30, "maximum": 230 },
+        "weightKg": { "type": "number", "minimum": 0.5, "maximum": 300 },
+        "pbwKg": { "type": "number", "description": "予測体重（派生値）" }
+      }
+    },
+    "respiratory": {
+      "type": "object",
+      "required": ["airwaySource", "complianceMlPerCmH2O", "resistanceCmH2OPerLps"],
+      "properties": {
+        "airwaySource": { "enum": ["spontaneous", "ventilator", "anesthesia", "manual"], "description": "気道へ送気する機器は同時に 1 台（書き込み排他）" },
+        "complianceMlPerCmH2O": { "$ref": "#/$defs/tracked" },
+        "resistanceCmH2OPerLps": { "$ref": "#/$defs/tracked" },
+        "spontaneousEffortCmH2O": { "$ref": "#/$defs/tracked" },
+        "spontaneousRrPerMin": { "$ref": "#/$defs/tracked" },
+        "pawCmH2O": { "type": "number" },
+        "flowLps": { "type": "number" },
+        "volumeAboveFrcMl": { "type": "number" },
+        "autoPeepCmH2O": { "type": "number" },
+        "leakLpsPerCmH2O": { "type": "number", "minimum": 0 },
+        "deadSpaceMl": { "$ref": "#/$defs/tracked" },
+        "shuntFraction": { "$ref": "#/$defs/tracked" }
+      }
+    },
+    "gasExchange": {
+      "type": "object",
+      "required": ["fio2", "paco2MmHg", "pao2MmHg", "spo2Pct", "etco2MmHg"],
+      "properties": {
+        "fio2": { "type": "number", "minimum": 0.21, "maximum": 1.0 },
+        "paco2MmHg": { "type": "number", "minimum": 0 },
+        "pao2MmHg": { "type": "number", "minimum": 0 },
+        "spo2Pct": { "type": "number", "minimum": 0, "maximum": 100 },
+        "etco2MmHg": { "type": "number", "minimum": 0 },
+        "ph": { "type": "number", "minimum": 6.5, "maximum": 8.0 },
+        "hco3MEqPerL": { "type": "number" },
+        "vco2MlPerMin": { "$ref": "#/$defs/tracked" },
+        "anesthetic": {
+          "type": "object",
+          "description": "麻酔器（atlan-sim）由来。未使用時は省略",
+          "properties": { "agent": { "type": "string" }, "etPct": { "type": "number" }, "mac": { "type": "number" } }
+        }
+      }
+    },
+    "circulation": {
+      "type": "object",
+      "required": ["hrBpm", "sbpMmHg", "dbpMmHg", "mapMmHg"],
+      "properties": {
+        "hrBpm": { "type": "number", "minimum": 0, "maximum": 350 },
+        "sbpMmHg": { "type": "number", "minimum": 0 },
+        "dbpMmHg": { "type": "number", "minimum": 0 },
+        "mapMmHg": { "type": "number", "minimum": 0 },
+        "cvpMmHg": { "type": "number" },
+        "papSysMmHg": { "type": "number" },
+        "papDiaMmHg": { "type": "number" },
+        "pcwpMmHg": { "type": "number" },
+        "coLPerMin": { "type": "number", "minimum": 0 },
+        "svo2Pct": { "type": "number", "minimum": 0, "maximum": 100 },
+        "tempC": { "type": "number", "minimum": 25, "maximum": 45 },
+        "perfusionIndex": { "type": "number", "minimum": 0, "description": "SpO2 脈波の振幅係数" }
+      }
+    },
+    "cardiacElectrical": {
+      "type": "object",
+      "required": ["rhythm"],
+      "properties": {
+        "rhythm": { "type": "string", "description": "調律キー（PatientMonitor-sim の 14 種を正本とする列挙を後で確定）" },
+        "intrinsicRateBpm": { "type": "number" },
+        "prMs": { "type": "number" },
+        "qrsMs": { "type": "number" },
+        "qtMs": { "type": "number" },
+        "axisDeg": { "type": "number" },
+        "stMm": { "type": "number" },
+        "pvcPerMin": { "type": "number", "minimum": 0 },
+        "paced": {
+          "type": "object",
+          "description": "ペースメーカ / 経皮ペーシングが書く",
+          "properties": { "atrial": { "type": "boolean" }, "ventricular": { "type": "boolean" }, "captured": { "type": "boolean" } }
+        }
+      }
+    },
+    "extensions": {
+      "type": "object",
+      "description": "機器固有の拡張（キー = deviceId）。他機器は読まない前提",
+      "additionalProperties": { "type": "object" }
+    }
+  },
+  "$defs": {
+    "tracked": {
+      "description": "数値そのもの、または出所・仕様区分付きの値",
+      "oneOf": [
+        { "type": "number" },
+        {
+          "type": "object",
+          "required": ["value"],
+          "properties": {
+            "value": { "type": "number" },
+            "origin": { "type": "string", "description": "書き込んだモジュール ID" },
+            "spec": { "enum": ["spec_verified", "edu_model", "unverified_placeholder"] }
+          },
+          "additionalProperties": false
+        }
+      ]
+    }
+  }
+}
