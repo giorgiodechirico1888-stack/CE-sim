@@ -3,6 +3,7 @@ import deviceManifestSchema from '../../../schemas/device-manifest.schema.json';
 import scenarioSchema from '../../../schemas/scenario.schema.json';
 import patientStateSchema from '../../../schemas/patient-state.schema.json';
 import learningEventSchema from '../../../schemas/learning-event.schema.json';
+import { PATIENT_PRESETS } from '../patient/presets';
 
 // format（date 等）は値の妥当性ではなく注釈として扱う。ajv-formats を足さないための判断
 const ajv = new Ajv2020({ allErrors: true, validateFormats: false });
@@ -20,7 +21,7 @@ export interface DeviceManifest {
 }
 export interface DeviceRegistryEntry { id: string; manifest: string; enabled: boolean; order: number }
 export interface ScenarioRegistryEntry { id: string; file: string; requires: string[]; status: string }
-export interface Scenario { id: string; status: string; requires: { devices: string[] } }
+export interface Scenario { id: string; status: string; initialPatient: string; requires: { devices: string[] } }
 
 const fmt = (errs: ErrorObject[] | null | undefined) =>
   (errs ?? []).map((e) => `${e.instancePath || '/'} ${e.message ?? ''}`);
@@ -78,6 +79,7 @@ export function validateRegistries(input: {
     const sc = f;
     if (sc.id !== s.id) errors.push(`scenario ${s.id}: ファイルの id が ${sc.id}`);
     if (sc.status !== s.status) errors.push(`scenario ${s.id}: status が registry と不一致`);
+    if (!(sc.initialPatient in PATIENT_PRESETS)) errors.push(`scenario ${s.id}: 患者プリセット ${sc.initialPatient} が無い`);
     for (const dev of sc.requires.devices) {
       if (!enabled.has(dev)) errors.push(`scenario ${s.id}: 機器 ${dev} が未登録または無効`);
     }

@@ -1,0 +1,157 @@
+import { describe, expect, it } from 'vitest';
+import { createPatient, PATIENT_PRESETS } from '../../src/core/patient/presets';
+import { saturation, settlePhysiology, shuntFraction, stepPhysiology, type PhysiologyInputs } from '../../src/core/patient/physiology';
+import { PHYSIOLOGY } from '../../src/core/patient/params';
+import { checkPatientState } from '../../src/core/registry/validate';
+import type { PatientState } from '../../src/core/patient/types';
+// @ts-expect-error 参照実装は型なしの JS（原文保存のため）
+import { makeVentSimGas } from '../golden/ventSimGasReference.js';
+
+const TYPE_TO_PRESET = { normal: 'adult-normal', ards: 'adult-ards-moderate' } as const;
+
+interface Case { type: keyof typeof TYPE_TO_PRESET; PEEP: number; FiO2: number; VA: number; Pmean: number; autoPEEP: number }
+
+/** 参照実装と CE-sim を同じ入力で dtS 刻みに n 回進め、各時点の値を比較する */
+function compare(c: Case, segments: { n: number; dtS: number; apnea?: boolean; PEEP?: number }[]) {
+  const ref = makeVentSimGas(c);
+  let p = createPatient(TYPE_TO_PRESET[c.type]);
+  // 初期値を vent-sim の gas に揃える（プリセットと同じはずだが、念のため明示）
+  expect([p.gasExchange.paco2MmHg, p.gasExchange.pao2MmHg, p.circulation.hrBpm, p.circulation.mapMmHg]).toEqual([40, 95, 78, 93]);
+  let peep = c.PEEP;
+  for (const seg of segments) {
+    if (seg.PEEP !== undefined) { peep = seg.PEEP; ref.S.PEEP = seg.PEEP; }
+    ref.io.apnea = !!seg.apnea;
+    const inp: PhysiologyInputs = {
+      alveolarVentilationLpm: c.VA, fio2: c.FiO2 / 100, peepCmH2O: peep,
+      meanAirwayPressureCmH2O: c.Pmean, autoPeepCmH2O: c.autoPEEP, apnea: !!seg.apnea,
+    };
+    for (let i = 0; i < seg.n; i++) {
+      ref.step(seg.dtS);
+      p = stepPhysiology(p, inp, seg.dtS);
+      const g = ref.gas;
+      expect(p.gasExchange.paco2MmHg).toBeCloseTo(g.PaCO2, 9);
+      expect(p.gasExchange.pao2MmHg).toBeCloseTo(g.PaO2, 9);
+      expect(p.gasExchange.spo2Pct).toBeCloseTo(g.SpO2, 9);
+      expect(p.gasExchange.ph).toBeCloseTo(g.pH, 9);
+      expect(p.circulation.mapMmHg).toBeCloseTo(g.MAP, 9);
+      expect(p.circulation.hrBpm).toBeCloseTo(g.HR, 9);
+    }
+  }
+  return p;
+}
+
+describe('vent-sim 参照実装との一致（golden）', () => {
+  const cases: Case[] = [
+    { type: 'normal', PEEP: 5, FiO2: 50, VA: 5, Pmean: 8, autoPEEP: 0 },
+    { type: 'normal', PEEP: 0, FiO2: 21, VA: 2, Pmean: 4, autoPEEP: 0 },
+    { type: 'ards', PEEP: 5, FiO2: 50, VA: 4.5, Pmean: 14, autoPEEP: 2 },
+    { type: 'ards', PEEP: 3, FiO2: 100, VA: 0.1, Pmean: 25, autoPEEP: 8 },
+  ];
+  for (const c of cases) {
+    it(`${c.type} PEEP${c.PEEP} FiO2 ${c.FiO2} VA${c.VA}: 10 分間 0.1 秒刻み`, () => {
+      compare(c, [{ n: 6000, dtS: 0.1 }]);
+    });
+  }
+
+  it('ARDS: PEEP 5→12 に上げると SpO2 が上がり、参照と一致する', () => {
+    const c: Case = { type: 'ards', PEEP: 5, FiO2: 50, VA: 4.5, Pmean: 14, autoPEEP: 0 };
+    const before = compare(c, [{ n: 1800, dtS: 0.1 }]);
+    const after = compare(c, [{ n: 1800, dtS: 0.1 }, { n: 1800, dtS: 0.1, PEEP: 12 }]);
+    expect(after.gasExchange.spo2Pct).toBeGreaterThan(before.gasExchange.spo2Pct);
+  });
+
+  it('無呼吸の開始: PaCO2 が 0.1 mmHg/s で上がり、参照と一致する', () => {
+    const c: Case = { type: 'normal', PEEP: 5, FiO2: 50, VA: 5, Pmean: 8, autoPEEP: 0 };
+    compare(c, [{ n: 600, dtS: 0.1 }, { n: 600, dtS: 0.1, apnea: true }]);
+  });
+  it('開始時の定常化（settleGas）が参照と一致し、ARDS は開始時点で低酸素', () => {
+    for (const c of [
+      { type: 'normal', PEEP: 5, FiO2: 50, VA: 5, Pmean: 8, autoPEEP: 0 },
+      { type: 'ards', PEEP: 5, FiO2: 50, VA: 4.5, Pmean: 14, autoPEEP: 0 },
+    ] as Case[]) {
+      const ref = makeVentSimGas(c);
+      ref.settleGas();
+      const p = settlePhysiology(createPatient(TYPE_TO_PRESET[c.type]), {
+        alveolarVentilationLpm: c.VA, fio2: c.FiO2 / 100, peepCmH2O: c.PEEP,
+        meanAirwayPressureCmH2O: c.Pmean, autoPeepCmH2O: c.autoPEEP, apnea: false,
+      });
+      expect(p.gasExchange.paco2MmHg).toBeCloseTo(ref.gas.PaCO2, 9);
+      expect(p.gasExchange.pao2MmHg).toBeCloseTo(ref.gas.PaO2, 9);
+      expect(p.gasExchange.spo2Pct).toBeCloseTo(ref.gas.SpO2, 9);
+      expect(p.gasExchange.ph).toBeCloseTo(ref.gas.pH, 9);
+      expect(p.circulation.mapMmHg).toBeCloseTo(ref.gas.MAP, 9);
+      expect(p.circulation.hrBpm).toBeCloseTo(ref.gas.HR, 9);
+      if (c.type === 'ards') expect(p.gasExchange.spo2Pct).toBeLessThan(92);
+    }
+  });
+
+  // 無呼吸「解除後 30 秒」の PaCO2 上昇抑制は人工呼吸器側の責務として未移植（physiology.ts 冒頭）
+});
+
+describe('境界値・決定論', () => {
+  const base: PhysiologyInputs = { alveolarVentilationLpm: 5, fio2: 0.5, peepCmH2O: 5, meanAirwayPressureCmH2O: 8, autoPeepCmH2O: 0, apnea: false };
+  const extremes: Partial<PhysiologyInputs>[] = [
+    { alveolarVentilationLpm: 0 }, { alveolarVentilationLpm: 1e6 }, { fio2: 0.21 }, { fio2: 1 },
+    { peepCmH2O: 0 }, { peepCmH2O: 40 }, { meanAirwayPressureCmH2O: 60 }, { autoPeepCmH2O: 30 }, { apnea: true },
+  ];
+  const finiteDeep = (p: PatientState) =>
+    [p.gasExchange.paco2MmHg, p.gasExchange.pao2MmHg, p.gasExchange.spo2Pct, p.gasExchange.ph ?? NaN, p.circulation.mapMmHg, p.circulation.hrBpm]
+      .every(Number.isFinite);
+
+  for (const preset of Object.keys(PATIENT_PRESETS)) {
+    it(`${preset}: プリセットがスキーマに適合する`, () => {
+      expect(checkPatientState(createPatient(preset)), JSON.stringify(checkPatientState.errors)).toBe(true);
+    });
+    for (const x of extremes) {
+      it(`${preset} ${JSON.stringify(x)}: 30 分進めても有限・範囲内・スキーマ適合`, () => {
+        let p = createPatient(preset);
+        for (let i = 0; i < 1800; i++) p = stepPhysiology(p, { ...base, ...x }, 1);
+        expect(finiteDeep(p)).toBe(true);
+        expect(p.gasExchange.paco2MmHg).toBeGreaterThanOrEqual(PHYSIOLOGY.paco2MinMmHg.value - 1e-9);
+        expect(p.gasExchange.paco2MmHg).toBeLessThanOrEqual(PHYSIOLOGY.paco2MaxMmHg.value);
+        expect(p.gasExchange.spo2Pct).toBeGreaterThanOrEqual(0);
+        expect(p.gasExchange.spo2Pct).toBeLessThanOrEqual(100);
+        expect(p.respiratory.shuntFraction).toBeGreaterThanOrEqual(PHYSIOLOGY.shuntClipMinFraction.value);
+        expect(p.respiratory.shuntFraction).toBeLessThanOrEqual(PHYSIOLOGY.shuntClipMaxFraction.value);
+        // 循環の値域は B-08（下の it.fails）で扱う。ガス交換側はスキーマ適合を確認する
+        expect(checkPatientState({ ...p, circulation: createPatient(preset).circulation }), JSON.stringify(checkPatientState.errors)).toBe(true);
+      });
+    }
+  }
+
+  // 既知問題 B-08（vent-sim から継承）: MAP に下限がなく、極端な平均気道内圧・auto-PEEP で MAP/DBP が負になる。
+  // 下限の導入は生理式の変更なので docs/pending-confirmations.md で人間の判断待ち。直ったらこのテストが失敗して知らせる
+  it.fails('B-08: 平均気道内圧 60 cmH2O で 30 分後も MAP・DBP が 0 以上', () => {
+    let p = createPatient('adult-normal');
+    for (let i = 0; i < 1800; i++) p = stepPhysiology(p, { ...base, meanAirwayPressureCmH2O: 60 }, 1);
+    expect(p.circulation.dbpMmHg).toBeGreaterThanOrEqual(0);
+    expect(p.circulation.mapMmHg).toBeGreaterThanOrEqual(0);
+  });
+
+  it('同じ入力列なら同じ状態（決定論）', () => {
+    const run = () => {
+      let p = createPatient('adult-ards-moderate');
+      for (let i = 0; i < 2000; i++) p = stepPhysiology(p, { ...base, peepCmH2O: i < 1000 ? 5 : 10 }, 0.005);
+      return p;
+    };
+    expect(run()).toEqual(run());
+  });
+
+  it('入力の患者状態を変更しない', () => {
+    const p = createPatient('adult-normal');
+    const snapshot = structuredClone(p);
+    stepPhysiology(p, base, 1);
+    expect(p).toEqual(snapshot);
+  });
+
+  it('飽和度: PO2 0 以下でも有限、100 mmHg で約 97.5%', () => {
+    expect(saturation(-5)).toBeGreaterThanOrEqual(0);
+    expect(saturation(100) * 100).toBeCloseTo(97.7, 0);
+  });
+
+  it('シャント: PEEP を上げるほど単調に減少', () => {
+    const r = createPatient('adult-ards-moderate').respiratory;
+    const s = [0, 3, 5, 8, 12, 20].map((peep) => shuntFraction(r, peep));
+    for (const [i, v] of s.entries()) if (i > 0) expect(v).toBeLessThan(s[i - 1] ?? -Infinity);
+  });
+});

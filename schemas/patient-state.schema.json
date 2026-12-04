@@ -36,7 +36,10 @@
         "autoPeepCmH2O": { "type": "number" },
         "leakLpsPerCmH2O": { "type": "number", "minimum": 0 },
         "deadSpaceMl": { "$ref": "#/$defs/tracked" },
-        "shuntFraction": { "$ref": "#/$defs/tracked" }
+        "shuntFraction": { "$ref": "#/$defs/tracked" },
+        "shuntBaseFraction": { "type": "number", "minimum": 0, "maximum": 1, "description": "PEEP 5 cmH2O でのシャント率（vent-sim PT.s0）" },
+        "shuntMinFraction": { "type": "number", "minimum": 0, "maximum": 1, "description": "十分な PEEP で到達するシャント率の下限（vent-sim PT.smin）" },
+        "shuntRecruitable": { "type": "boolean", "description": "PEEP 5 未満で虚脱しやすい肺か（vent-sim の傾き 0.03 / 0.008 の切替）" }
       }
     },
     "gasExchange": {
