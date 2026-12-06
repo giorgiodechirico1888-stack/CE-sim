@@ -15,6 +15,7 @@
     { "code": "CIRCUIT_OPEN", "priority": "high", "source": "vent-sim computeAlarms" },
     { "code": "PAW_HIGH", "priority": "high", "source": "vent-sim docs/development/alarm-validation.md" },
     { "code": "APNEA_BACKUP", "priority": "high", "source": "vent-sim docs/development/alarm-validation.md" },
+    { "code": "APNEA", "priority": "high", "source": "CE-sim 追加（MR-014）。Evita V800 DMC-106111 p.10 アプニアアラーム時間" },
     { "code": "PAW_LOW", "priority": "high", "source": "vent-sim docs/development/alarm-validation.md" },
     { "code": "MV_LOW", "priority": "high", "source": "vent-sim docs/development/alarm-validation.md" },
     { "code": "MV_HIGH", "priority": "medium", "source": "vent-sim docs/development/alarm-validation.md" },

@@ -71,6 +71,8 @@ function stateOf(f: Fixture): VentState {
 
 // 呼吸器の担当外（生体情報モニタが出す）
 const MONITOR_ALARMS = /^(SpO2低下|血圧低下)/;
+/** vent-sim との意図的な差（教員判断 2026-12-07）。ケース名 → 追加されるアラーム label */
+const INTENDED_EXTRA_ALARMS: Record<string, string[]> = { 'vcv-disconnect': ['無呼吸'] };
 
 const fixtures = readdirSync(DIR).filter((n) => n.endsWith('.json'));
 
@@ -109,7 +111,9 @@ describe('人工呼吸器エンジン: vent-sim golden トレースとの一致'
       expect(ms.f).toBeCloseTo(f.final.minuteStats.f, 9);
       expect(minuteVA(patient, s)).toBeCloseTo(f.final.minuteVA, 9);
       const expected = f.final.alarms.map(([, label]) => label).filter((l) => !MONITOR_ALARMS.test(l));
-      expect(ventAlarms(s, set).map((a) => a.label)).toEqual(expected);
+      // 教員判断で vent-sim から意図的に変えたアラーム（MR-014: VCV/PCV の無呼吸）は移植元トレースに無いので加える
+      const added = INTENDED_EXTRA_ALARMS[f.case] ?? [];
+      expect(ventAlarms(s, set).map((a) => a.label).sort()).toEqual([...expected, ...added].sort());
     });
   }
 });

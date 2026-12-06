@@ -16,7 +16,8 @@
 | MR-009 | src/core/patient/physiology.ts | 無呼吸中も PAO2 = FiO2·713 − PaCO2/0.8 のままで、肺胞 O2 の消費・FRC による脱飽和を表さない。回路外れでも SpO2 がほとんど下がらない（参照実装も同じ） | vent-sim targets() | MVP で脱飽和を表現するか、どの式で | open |
 | MR-010 | src/core/patient/physiology.ts | PEEP の害が Pmean 経由の MAP 低下と Pplat のみ。過膨張による死腔増加・静脈還流低下によるシャント／CO 変化なし。「PEEP は高いほど良い」と学ぶおそれ | vent-sim の範囲 | 教育目的上どこまで表現するか | open |
 | MR-011 | src/core/patient/physiology.ts | stepPhysiology は fio2 の範囲（0.21–1.0）を検査しない | — | 入力側（機器 effects の合成）で検査するか | open |
-| MR-012 | src/devices/ventilator/engine/index.ts | 呼気の途中で回路が開くと co2max が残り、EtCO2 が直前の値のまま出続ける（vent-sim 画面表示・モニタ送信とも同じ式）。`tests/unit/simulation.test.ts` の `it.fails` で固定 | vent-sim sendMonitor() / updateNumbers() | 換気停止中の EtCO2 を 0（または「–」）にするか | open |
-| MR-013 | src/devices/ventilator/engine/ventilator.ts | 設定の上下限（SETTING_RANGES）は vent-sim UI の DEF 表をそのまま採用。I:E・EIP+Ti と周期の相互制約は検査していない（effTi で丸めるだけ） | vent-sim DEF・教科書頁 | 正式な仕様として採るか、相互制約を加えるか | open |
-| MR-014 | src/devices/ventilator/engine/ventilator.ts | VCV/PCV で送気が止まったときの無呼吸アラームが無い（PSV のバックアップのみ。移植元も同じ） | vent-sim computeAlarms | 追加するか | open |
-| MR-015 | src/devices/ventilator/engine/ventilator.ts | PSV のバックアップ換気の解除はモード変更と手動解除のみ（自発呼吸を検知しても自動では戻らない。移植元と同じ） | vent-sim L1450, L1532 | 自動復帰を入れるか | open |
+| MR-012 | src/devices/ventilator/engine/index.ts | 呼気の途中で回路が開くと co2max が残り、EtCO2 が直前の値のまま出続けた（vent-sim 継承） | 教員判断 2026-12-07 | 回路開放中は EtCO2 を 0 にした。`tests/unit/simulation.test.ts` MR-012 | changed |
+| MR-013 | src/devices/ventilator/engine/ventilator.ts | 設定の上下限（SETTING_RANGES） | 教員判断 2026-12-07: Dräger Evita V800 製品情報 DMC-106111 技術仕様 p.8–10（成人）に合わせた。Slope 0 は即時立ち上がりとして扱う | EIP・アラーム上下限（Plim/Plo/MV/f）は同資料に設定範囲の記載が無く vent-sim DEF のまま。I:E・EIP+Ti と周期の相互制約は未検査（MR-016 も参照） | changed |
+| MR-014 | src/devices/ventilator/engine/ventilator.ts | VCV/PCV で送気が止まったときの無呼吸アラームが無かった | 教員判断 2026-12-07 | 最後の呼吸開始から apneaS（Evita Tapn 5–60 s）を超えたら `APNEA`（high）。`vcv-disconnect` golden との差は意図的として明示 | changed |
+| MR-015 | src/devices/ventilator/engine/ventilator.ts | PSV のバックアップが自発呼吸で自動復帰しなかった | 教員判断 2026-12-07 | 患者トリガの呼吸を 1 回検知したら PSV に戻す（何回で戻すかは機種依存。1 回は教育用の簡略化） | changed |
+| MR-016 | src/devices/ventilator/engine/ventilator.ts | CE-sim の Pinsp は PEEP からの上乗せ圧（vent-sim の式）。Evita の吸気圧が絶対圧（大気圧基準）設定なら、範囲 1–95 cmH2O の意味がずれる | Evita V800 DMC-106111 p.8 | Evita の Pinsp の基準（絶対圧か PEEP 上か）と、CE-sim を合わせるか | open |

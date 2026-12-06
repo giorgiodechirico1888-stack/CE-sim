@@ -53,9 +53,8 @@ describe('人工呼吸器 × 共通患者モデルの結合', () => {
     expect(closed.sim.patient.gasExchange.etco2MmHg).toBeGreaterThan(20);
   });
 
-  // 既知問題 MR-012（vent-sim から継承）: 呼気の途中で回路が開くと co2max が残り、EtCO2 が直前の値のまま表示され続ける。
-  // 無呼吸で EtCO2 が残る誤学習リスク。修正は移植元の挙動変更なので docs/pending-confirmations.md で判断待ち
-  it.fails('MR-012: 回路開放 60 秒後に EtCO2 が 0 になる', () => {
+  // MR-012（vent-sim から継承した問題を修正）: 呼気の途中で回路が開いても EtCO2 を残さない
+  it('MR-012: 回路開放 60 秒後に EtCO2 が 0 になる', () => {
     let sim = run(start('adult-normal'), 20).sim;
     sim = setDeviceState<VentState>(sim, 'ventilator', (s) => ({ ...s, circuitOpen: true }));
     expect(run(sim, 60).sim.patient.gasExchange.etco2MmHg).toBeLessThan(1);
@@ -83,12 +82,48 @@ describe('人工呼吸器 × 共通患者モデルの結合', () => {
     expect(() => prepare(createPatient('adult-normal'), [])).toThrow(/ちょうど 1 台/);
   });
 
-  it('範囲外の設定は入口で拒否する（riseS 0 は NaN、rrPerMin 0 は送気停止を起こすため）', () => {
+  it('範囲外の設定は入口で拒否する（範囲は Evita V800 成人。rrPerMin 0 は送気停止を起こす）', () => {
     const sim = start('adult-normal');
-    for (const bad of [{ fio2Pct: 10 }, { riseS: 0 }, { rrPerMin: 0 }, { vtMl: NaN }, { peepCmH2O: 30 }]) {
+    for (const bad of [{ fio2Pct: 10 }, { riseS: 2.5 }, { rrPerMin: 0 }, { vtMl: NaN }, { peepCmH2O: 51 }, { triggerLpm: 0.1 }]) {
       expect(() => setDeviceSettings<VentSettings>(sim, 'ventilator', (s) => ({ ...s, ...bad })), JSON.stringify(bad)).toThrow(/設定が不正/);
     }
-    expect(() => attach(ventilator, createPatient('adult-normal'), { ...DEFAULT_SETTINGS, riseS: 0 })).toThrow(/riseS/);
+    expect(() => attach(ventilator, createPatient('adult-normal'), { ...DEFAULT_SETTINGS, riseS: -0.1 })).toThrow(/riseS/);
+  });
+
+  it('Slope 0（riseS 0）でも圧規定換気が NaN にならない', () => {
+    const { sim } = run(start('adult-normal', { mode: 'PCV', riseS: 0 }), 10);
+    const s = sim.devices[0]?.state as VentState;
+    expect(Number.isFinite(s.Paw) && Number.isFinite(sim.patient.gasExchange.paco2MmHg)).toBe(true);
+    expect(s.hist.length).toBeGreaterThan(0);
+  });
+
+  it('MR-014: VCV で回路開放が apneaS を超えると無呼吸アラーム、再接続で解除', () => {
+    for (const mode of ['VCV', 'PCV'] as const) {
+      let sim = run(start('adult-normal', { mode, apneaS: 10 }), 20).sim;
+      sim = setDeviceState<VentState>(sim, 'ventilator', (s) => ({ ...s, circuitOpen: true }));
+      // 最後の呼吸開始から数えるので、開放から apneaS − 周期（4 s）以降に出る
+      const before = run(sim, 5);
+      expect(before.events.some((e) => e.payload.code === 'APNEA'), `${mode} 5 s`).toBe(false);
+      const after = run(before.sim, 6);
+      expect(after.events.some((e) => e.type === 'device.alarm.raise' && e.payload.code === 'APNEA'), mode).toBe(true);
+      sim = setDeviceState<VentState>(after.sim, 'ventilator', (s) => ({ ...s, circuitOpen: false }));
+      expect(run(sim, 10).events.some((e) => e.type === 'device.alarm.clear' && e.payload.code === 'APNEA'), mode).toBe(true);
+    }
+  });
+
+  it('MR-014: 通常の VCV では無呼吸アラームが出ない', () => {
+    expect(run(start('adult-normal'), 60).events.some((e) => e.payload.code === 'APNEA')).toBe(false);
+  });
+
+  it('MR-015: PSV バックアップ中に自発呼吸（患者トリガ）が出ると自動で PSV に戻る', () => {
+    let sim = run(start('adult-normal', { mode: 'PSV', psCmH2O: 8 }), 15).sim;
+    expect((sim.devices[0]?.state as VentState).backup).toBe(true);
+    sim = { ...sim, patient: { ...sim.patient, respiratory: { ...sim.patient.respiratory, spontaneousEffortCmH2O: 6, spontaneousRrPerMin: 18 } } };
+    const r = run(sim, 20);
+    const s = r.sim.devices[0]?.state as VentState;
+    expect(s.backup).toBe(false);
+    expect(s.last?.btype).toBe('PS');
+    expect(r.events.some((e) => e.type === 'device.alarm.clear' && e.payload.code === 'APNEA_BACKUP')).toBe(true);
   });
 
   it('開始時点で出ているアラームも最初の tick で raise イベントになる', () => {

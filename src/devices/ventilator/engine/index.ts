@@ -17,8 +17,9 @@ const ventilator: DeviceModule<VentState, VentSettings> = {
   },
   effects(patient, s, set) {
     const last = s.last;
-    // vent-sim sendMonitor(): 換気が止まっていて呼気 CO2 がまだ無いときは EtCO2 を出さない（ここでは 0）
-    const etco2 = s.circuitOpen && s.co2max < 1 ? 0 : (s.etco2 ?? 0);
+    // MR-012: 換気停止中（回路開放）は呼気 CO2 が測れないので EtCO2 を出さない（ここでは 0）。
+    // vent-sim は co2max が残ると直前の値を出し続けたが、教員判断で修正
+    const etco2 = s.circuitOpen ? 0 : (s.etco2 ?? 0);
     return {
       physiology: {
         alveolarVentilationLpm: minuteVA(patient, s),

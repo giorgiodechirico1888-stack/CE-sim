@@ -50,28 +50,30 @@ export const DEFAULT_SETTINGS: VentSettings = {
 };
 
 /**
- * 設定の範囲（VS DEF の min/max。頁は vent-sim help に書かれた教科書『臨床工学講座 呼吸療法装置』の頁）。
- * 信頼境界（設定変更の入口）で検査する。範囲外の値はエンジンで NaN や送気停止を起こす（例: riseS 0）。
+ * 設定の範囲。換気設定は Dräger Evita V800 製品情報（DMC-106111、技術仕様 p.8–10）の成人の設定範囲に合わせた（MR-013）。
+ * 同資料に設定範囲の記載が無い項目（EIP・アラーム上下限）は vent-sim DEF 表のまま（頁は『臨床工学講座 呼吸療法装置』）。
+ * 注: CE-sim の pinspCmH2O・psCmH2O は PEEP からの上乗せ圧として扱う。
+ * 信頼境界（設定変更の入口）で検査する。
  */
 export const SETTING_RANGES: Record<Exclude<keyof VentSettings, 'mode' | 'vcBy' | 'wave'>, [min: number, max: number, source: string]> = {
-  flowLpm: [20, 120, 'VS DEF.flow'],
-  vtMl: [200, 800, 'VS DEF.VT（p.147, 149）'],
-  pinspCmH2O: [5, 40, 'VS DEF.Pinsp（p.147）'],
-  psCmH2O: [0, 30, 'VS DEF.PS（p.143）'],
-  rrPerMin: [6, 40, 'VS DEF.f（p.147）'],
-  tiS: [0.5, 3, 'VS DEF.Ti（p.147）'],
+  flowLpm: [2, 120, 'Evita V800 DMC-106111 p.8 吸気フロー（成人）'],
+  vtMl: [100, 3000, 'Evita V800 DMC-106111 p.8 一回換気量（成人）'],
+  pinspCmH2O: [1, 95, 'Evita V800 DMC-106111 p.8 吸気圧'],
+  psCmH2O: [0, 95, 'Evita V800 DMC-106111 p.8 プレッシャーサポート'],
+  rrPerMin: [0.5, 98, 'Evita V800 DMC-106111 p.8 呼吸回数（成人）'],
+  tiS: [0.11, 10, 'Evita V800 DMC-106111 p.8 吸気時間（成人）'],
   eipS: [0, 2, 'VS DEF.EIP（p.148）'],
-  peepCmH2O: [0, 25, 'VS DEF.PEEP（p.147–148）'],
-  fio2Pct: [21, 100, 'VS DEF.FiO2（p.148, 150）'],
-  triggerLpm: [1, 10, 'VS DEF.trig（p.148）'],
-  riseS: [0.05, 0.4, 'VS DEF.rise（p.147）'],
-  esensPct: [5, 80, 'VS DEF.esens（p.143）'],
+  peepCmH2O: [0, 50, 'Evita V800 DMC-106111 p.8 PEEP'],
+  fio2Pct: [21, 100, 'Evita V800 DMC-106111 p.9 酸素濃度'],
+  triggerLpm: [0.2, 15, 'Evita V800 DMC-106111 p.9 フロートリガー'],
+  riseS: [0, 2, 'Evita V800 DMC-106111 p.8 圧立ち上がり時間 Slope（成人/小児）'],
+  esensPct: [1, 80, 'Evita V800 DMC-106111 p.9 呼気終了基準 Exp. term.（%PEF）'],
   plimCmH2O: [15, 70, 'VS DEF.Plim（p.158）'],
   ploCmH2O: [3, 40, 'VS DEF.Plo（p.158）'],
   mvHiLpm: [4, 30, 'VS DEF.MVhi（p.159）'],
   mvLoLpm: [1, 15, 'VS DEF.MVlo（p.159）'],
   fHiPerMin: [15, 60, 'VS DEF.fhi（p.159）'],
-  apneaS: [5, 60, 'VS DEF.apnea（p.159）'],
+  apneaS: [5, 60, 'Evita V800 DMC-106111 p.10 アプニアアラーム時間 Tapn'],
 };
 
 /** 設定の検査。エラー文字列の配列（空なら合格） */
@@ -292,7 +294,9 @@ function step1(patient: PatientState, s: VentState, set: VentSettings) {
       Qm = q; Qp = q - leak; Paw = L.Ri * Qp + Pel - pm;
       if (s.pt >= Ti) endInsp(patient, s, set, true);
     } else {
-      const Pc = pe(set) + inspP(set, s.btype) * (1 - Math.exp((-K.riseFactor.value * s.pt) / set.riseS));
+      // Slope 0 は即時に設定圧（0/0 の NaN を避ける）
+      const rise = set.riseS > 0 ? 1 - Math.exp((-K.riseFactor.value * s.pt) / set.riseS) : 1;
+      const Pc = pe(set) + inspP(set, s.btype) * rise;
       Paw = Pc - K.servoGain.value * (pm - s.pmLP);
       Qp = (Paw + pm - Pel) / L.Ri; Qm = Qp + L.G * Math.max(0, Paw);
       if (s.btype === 'PS') {
@@ -328,7 +332,10 @@ function step1(patient: PatientState, s: VentState, set: VentSettings) {
     const since = s.t - s.lastStart;
     const timed = (set.mode !== 'PSV' || s.backup) && since >= period(set);
     if (s.pt > K.triggerBlankS.value && Qp * 60 > set.triggerLpm && !s.holdE && s.trigAt === null) s.trigAt = s.t;
-    if (s.trigAt !== null && s.t - s.trigAt >= K.triggerDelayS.value) startBreath(patient, s, set, '患者', newType(set, s));
+    if (s.trigAt !== null && s.t - s.trigAt >= K.triggerDelayS.value) {
+      if (set.mode === 'PSV') s.backup = false; // MR-015: 患者トリガ（自発呼吸）を検知したらバックアップから PSV に自動復帰
+      startBreath(patient, s, set, '患者', newType(set, s));
+    }
     else if (timed) {
       if (s.holdE) { s.holdE = false; s.phase = 'ehold'; s.pt = 0; } else startBreath(patient, s, set, '時間', newType(set, s));
     } else if (set.mode === 'PSV' && !s.backup) {
@@ -393,6 +400,8 @@ export function ventAlarms(s: VentState, set: VentSettings): Alarm[] {
   if (s.circuitOpen) a.push({ code: 'CIRCUIT_OPEN', priority: 'high', label: '回路開放（開放式吸引中）' });
   if (s.plimCount > 0) a.push({ code: 'PAW_HIGH', priority: 'high', label: '気道内圧上限' });
   if (s.backup) a.push({ code: 'APNEA_BACKUP', priority: 'high', label: '無呼吸・バックアップ換気中' });
+  // MR-014: VCV/PCV で apneaS を超えて呼吸が始まらない（回路開放など送気停止）
+  else if (set.mode !== 'PSV' && s.t - s.lastStart > set.apneaS) a.push({ code: 'APNEA', priority: 'high', label: '無呼吸' });
   // PS 0（CPAP）の呼吸は最高圧が PEEP なので対象外
   if (last && last.PIP < set.ploCmH2O && !(last.btype === 'PS' && set.psCmH2O === 0)) a.push({ code: 'PAW_LOW', priority: 'high', label: '気道内圧下限' });
   if (warm) {
