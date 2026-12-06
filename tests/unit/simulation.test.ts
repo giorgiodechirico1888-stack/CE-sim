@@ -115,7 +115,20 @@ describe('人工呼吸器 × 共通患者モデルの結合', () => {
     expect(run(start('adult-normal'), 60).events.some((e) => e.payload.code === 'APNEA')).toBe(false);
   });
 
-  it('MR-015: PSV バックアップ中に自発呼吸（患者トリガ）が出ると自動で PSV に戻る', () => {
+  it('MR-015: 患者トリガ 1 回（呼気中の PEEP 上げによる再膨張流）ではバックアップを解除しない', () => {
+    let sim = run(start('adult-normal', { mode: 'PSV', psCmH2O: 8, triggerLpm: 0.2 }), 15).sim;
+    const st = () => sim.devices[0]?.state as VentState;
+    expect(st().backup).toBe(true);
+    while (!(st().phase === 'exp' && st().pt > 1.5)) sim = tick(sim).sim; // 呼気の後半で PEEP を上げる
+    sim = setDeviceSettings<VentSettings>(sim, 'ventilator', (s) => ({ ...s, peepCmH2O: 15 }));
+    const r = run(sim, 30);
+    expect(r.sim.devices[0]?.state as VentState, '再膨張流で患者トリガが起きる前提').toSatisfy((s: VentState) => s.hist.some((h) => h.trig === '患者'));
+    sim = r.sim;
+    expect(st().backup).toBe(true);
+    expect(st().hist.filter((h) => h.end > st().t - 30).every((h) => h.btype === 'PC')).toBe(true);
+  });
+
+  it('MR-015: PSV バックアップ中に自発呼吸（患者トリガが連続 2 回）が出ると自動で PSV に戻る', () => {
     let sim = run(start('adult-normal', { mode: 'PSV', psCmH2O: 8 }), 15).sim;
     expect((sim.devices[0]?.state as VentState).backup).toBe(true);
     sim = { ...sim, patient: { ...sim.patient, respiratory: { ...sim.patient.respiratory, spontaneousEffortCmH2O: 6, spontaneousRrPerMin: 18 } } };

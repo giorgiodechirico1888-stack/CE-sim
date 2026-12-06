@@ -42,6 +42,7 @@ export const VENT = {
   // アラーム（VS computeAlarms、根拠は vent-sim docs/development/alarm-validation.md）
   alarmWarmupS: p(15, 's', 'edu_model', 'モード変更直後は分時換気量・回数のアラームを出さない'),
   plimHoldBreaths: p(3, '呼吸', 'edu_model', '圧上限アラームを保持する呼吸数'),
+  backupReleaseTriggers: p(2, '呼吸', 'edu_model', 'CE-sim 追加（MR-015, 教員判断 2026-12-07）: PSV バックアップから復帰するのに要る連続した患者トリガの回数。再膨張流 1 回での誤復帰を防ぐ'),
   peepLowMarginCmH2O: p(3, 'cmH2O', 'unverified_placeholder', 'PEEP 圧低下の判定幅'),
   leakMinVtiMl: p(300, 'mL', 'unverified_placeholder', 'リーク判定に使う直近 4 呼吸の VTi 合計の下限'),
   leakRatio: p(0.85, '-', 'unverified_placeholder', 'VTe/VTi がこれ未満でリーク'),

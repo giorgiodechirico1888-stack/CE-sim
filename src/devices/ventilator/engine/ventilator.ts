@@ -126,6 +126,8 @@ export interface VentState {
   pplat: Measurement | null; peepTotal: Measurement | null;
   /** 回路開放（開放式吸引など）。換気が止まる */
   circuitOpen: boolean;
+  /** バックアップ中に連続した患者トリガの回数（MR-015） */
+  backupTrig: number;
   /** 最後に換気が止まっていた時刻（VS sim.offEnd） */
   offEnd: number | null;
 }
@@ -202,7 +204,7 @@ export function initVentState(patient: PatientState, set: VentSettings): VentSta
     t: 0, mph: 0, V, phase: 'exp', pt: 0, lastStart: -4, lastMand: -4, prevInterval: 4, started: false, backup: false,
     holdI: false, holdE: false, Paw: 5, Qm: 0, Qp: 0, volTrace: 0, co2: 0, ve: 0, co2max: 0, etco2: null, pet: 38,
     cslope: 0.04, btype: 'VC', Prel: 0, trigAt: null, pmLP: 0, modeT: 0, b: newBreath(0, V, '時間', 'VC'),
-    hist: [], last: null, plimCount: 0, pplat: null, peepTotal: null, circuitOpen: false, offEnd: null,
+    hist: [], last: null, plimCount: 0, pplat: null, peepTotal: null, circuitOpen: false, offEnd: null, backupTrig: 0,
   };
 }
 
@@ -234,6 +236,7 @@ function startBreath(patient: PatientState, s: VentState, set: VentSettings, tri
   s.co2max = 0;
   s.started = true; s.lastStart = t; s.phase = 'insp'; s.pt = 0; s.volTrace = 0; s.btype = type;
   s.trigAt = null;
+  if (trig === '時間' || !s.backup) s.backupTrig = 0; // 時間トリガが挟まれば「連続」は途切れる
   if (type !== 'PS') s.lastMand = t;
   s.b = newBreath(t, s.V, trig, type);
 }
@@ -333,7 +336,8 @@ function step1(patient: PatientState, s: VentState, set: VentSettings) {
     const timed = (set.mode !== 'PSV' || s.backup) && since >= period(set);
     if (s.pt > K.triggerBlankS.value && Qp * 60 > set.triggerLpm && !s.holdE && s.trigAt === null) s.trigAt = s.t;
     if (s.trigAt !== null && s.t - s.trigAt >= K.triggerDelayS.value) {
-      if (set.mode === 'PSV') s.backup = false; // MR-015: 患者トリガ（自発呼吸）を検知したらバックアップから PSV に自動復帰
+      // MR-015: バックアップ中に患者トリガが連続 backupReleaseTriggers 回続いたら PSV に自動復帰
+      if (set.mode === 'PSV' && s.backup && ++s.backupTrig >= K.backupReleaseTriggers.value) s.backup = false;
       startBreath(patient, s, set, '患者', newType(set, s));
     }
     else if (timed) {
