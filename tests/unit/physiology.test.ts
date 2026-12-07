@@ -85,7 +85,24 @@ describe('vent-sim 参照実装との一致（golden）', () => {
     }
   });
 
-  // 無呼吸「解除後 30 秒」の PaCO2 上昇抑制は人工呼吸器側の責務として未移植（physiology.ts 冒頭）
+  it('換気再開後の PaCO2 上昇抑制（holdPaco2Rise）は参照の offEnd 判定と一致', () => {
+    const c: Case = { type: 'normal', PEEP: 5, FiO2: 50, VA: 1, Pmean: 8, autoPEEP: 0 };
+    const ref = makeVentSimGas(c);
+    let p = createPatient('adult-normal');
+    const inp = (apnea: boolean, hold: boolean): PhysiologyInputs => ({
+      alveolarVentilationLpm: c.VA, fio2: 0.5, peepCmH2O: 5, meanAirwayPressureCmH2O: 8, autoPeepCmH2O: 0, apnea, holdPaco2Rise: hold,
+    });
+    let offEnd = -1e9;
+    for (let i = 0; i < 1200; i++) {
+      const apnea = i < 300;
+      ref.io.apnea = apnea;
+      const t = i * 0.1;
+      if (apnea) offEnd = t;
+      p = stepPhysiology(p, inp(apnea, !apnea && t - offEnd < 30), 0.1);
+      ref.step(0.1);
+      expect(p.gasExchange.paco2MmHg).toBeCloseTo(ref.gas.PaCO2, 9);
+    }
+  });
 });
 
 describe('境界値・決定論', () => {
@@ -113,19 +130,17 @@ describe('境界値・決定論', () => {
         expect(p.gasExchange.spo2Pct).toBeLessThanOrEqual(100);
         expect(p.respiratory.shuntFraction).toBeGreaterThanOrEqual(PHYSIOLOGY.shuntClipMinFraction.value);
         expect(p.respiratory.shuntFraction).toBeLessThanOrEqual(PHYSIOLOGY.shuntClipMaxFraction.value);
-        // 循環の値域は B-08（下の it.fails）で扱う。ガス交換側はスキーマ適合を確認する
-        expect(checkPatientState({ ...p, circulation: createPatient(preset).circulation }), JSON.stringify(checkPatientState.errors)).toBe(true);
+        expect(checkPatientState(p), JSON.stringify(checkPatientState.errors)).toBe(true);
       });
     }
   }
 
-  // 既知問題 B-08（vent-sim から継承）: MAP に下限がなく、極端な平均気道内圧・auto-PEEP で MAP/DBP が負になる。
-  // 下限の導入は生理式の変更なので docs/pending-confirmations.md で人間の判断待ち。直ったらこのテストが失敗して知らせる
-  it.fails('B-08: 平均気道内圧 60 cmH2O で 30 分後も MAP・DBP が 0 以上', () => {
+  // B-08（vent-sim から継承）: MAP に下限がなく MAP/DBP が負になった → MR-001 で下限 40 mmHg を追加（教員判断）
+  it('MR-001: 平均気道内圧 60 cmH2O・auto-PEEP 30 cmH2O で 30 分後も MAP は下限 40 mmHg、DBP は正', () => {
     let p = createPatient('adult-normal');
-    for (let i = 0; i < 1800; i++) p = stepPhysiology(p, { ...base, meanAirwayPressureCmH2O: 60 }, 1);
-    expect(p.circulation.dbpMmHg).toBeGreaterThanOrEqual(0);
-    expect(p.circulation.mapMmHg).toBeGreaterThanOrEqual(0);
+    for (let i = 0; i < 1800; i++) p = stepPhysiology(p, { ...base, meanAirwayPressureCmH2O: 60, autoPeepCmH2O: 30 }, 1);
+    expect(p.circulation.mapMmHg).toBeCloseTo(PHYSIOLOGY.mapFloorMmHg.value, 6);
+    expect(p.circulation.dbpMmHg).toBeGreaterThan(0);
   });
 
   it('同じ入力列なら同じ状態（決定論）', () => {
