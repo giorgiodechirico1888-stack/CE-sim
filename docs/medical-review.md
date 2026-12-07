@@ -5,7 +5,7 @@
 
 | ID | ファイル | 内容 | 現状の根拠 | 確認すべきこと | 状態 |
 |---|---|---|---|---|---|
-| MR-001 | src/core/patient/params.ts | MAP に下限がない。平均気道内圧 60 cmH2O・auto-PEEP 30 cmH2O で MAP/DBP が負になる（vent-sim B-08 を継承）。`tests/unit/physiology.test.ts` の `it.fails` で固定 | vent-sim targets() の経験式 | 下限値（または非線形化）の要否と値 | open |
+| MR-001 | src/core/patient/physiology.ts | MAP に下限がなく、極端な平均気道内圧・auto-PEEP で MAP/DBP が負になった（vent-sim B-08） | 教員判断 2026-12-07 | MAP 目標値を下限 40 mmHg でクリップ（PHYSIOLOGY.mapFloorMmHg, unverified_placeholder。重度ショック相当、心停止は表さない）。下限値そのものは要専門家確認 | changed |
 | MR-002 | src/core/patient/params.ts | シャント率の PEEP 依存式（s0・smin・指数尺度 5 cmH2O・PEEP<5 の傾き 0.03/0.008） | vent-sim コメント "rough teaching approximation" | 教科書・文献との整合 | open |
 | MR-003 | src/core/patient/presets.ts | 正常肺の気道抵抗 8 cmH2O/L/s（教科書 図7-26 は 4.4） | vent-sim PT | どちらを採るか | open |
 | MR-004 | src/core/patient/params.ts | 応答時定数 PaCO2 60 s・PaO2 25 s・循環 10 s、無呼吸時 PaCO2 上昇 0.1 mmHg/s | vent-sim relax() | 生理学的な妥当性 | open |

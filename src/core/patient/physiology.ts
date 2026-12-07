@@ -68,12 +68,14 @@ export function targets(patient: PatientState, inp: PhysiologyInputs) {
 
   const spo2Now = saturation(g.pao2MmHg) * 100;
   const hyperCo2 = Math.max(0, g.paco2MmHg - M.hypercapniaThresholdMmHg.value);
-  const map =
+  const map = Math.max(
+    M.mapFloorMmHg.value, // MR-001: 線形式のままだと極端な Pmean・auto-PEEP で負になる
     M.baselineMapMmHg.value -
     Math.max(0, inp.meanAirwayPressureCmH2O - M.mapPmeanThresholdCmH2O.value) * M.mapPerPmeanMmHgPerCmH2O.value -
     inp.autoPeepCmH2O * M.mapPerAutoPeepMmHgPerCmH2O.value +
     hyperCo2 * M.mapPerPaco2MmHgPerMmHg.value -
-    Math.max(0, M.mapHypoxiaThresholdPct.value - spo2Now) * M.mapPerHypoxiaMmHgPerPct.value;
+    Math.max(0, M.mapHypoxiaThresholdPct.value - spo2Now) * M.mapPerHypoxiaMmHgPerPct.value,
+  );
   const hr =
     M.baselineHrBpm.value +
     Math.max(0, M.hrHypoxiaThresholdPct.value - spo2Now) * M.hrPerHypoxiaBpmPerPct.value +

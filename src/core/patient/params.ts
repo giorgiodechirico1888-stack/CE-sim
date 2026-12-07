@@ -35,7 +35,8 @@ export const PHYSIOLOGY = {
   // ---- 酸塩基 ----
   pkaBicarbonate: p(6.1, '-', 'edu_model', 'Henderson–Hasselbalch（VS phOf()）。教科書の頁が付くまで edu_model'),
   co2SolubilityMMolPerMmHg: p(0.03, 'mmol/L/mmHg', 'edu_model', 'Henderson–Hasselbalch（VS phOf()）。教科書の頁が付くまで edu_model'),
-  // ---- 循環（教育用の経験式。MAP に下限がない: vent-sim B-08） ----
+  // ---- 循環（教育用の経験式。vent-sim B-08 の MAP 下限なしは MR-001 で下限を追加） ----
+  mapFloorMmHg: p(40, 'mmHg', 'unverified_placeholder', 'CE-sim 追加（MR-001, 教員判断 2026-12-07）: MAP 目標値の下限。重度ショック相当で心停止は表さない。要専門家確認'),
   baselineMapMmHg: p(93, 'mmHg', 'unverified_placeholder', 'targets() の MAP 基準値（VS targets()）'),
   mapPmeanThresholdCmH2O: p(10, 'cmH2O', 'unverified_placeholder', 'VS targets()'),
   mapPerPmeanMmHgPerCmH2O: p(1.6, 'mmHg/cmH2O', 'unverified_placeholder', 'VS targets()'),
