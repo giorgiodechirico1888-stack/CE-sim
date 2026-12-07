@@ -102,7 +102,9 @@ describe('人工呼吸器 × 共通患者モデルの結合', () => {
 
   it('相互制約: PEEP＋吸気圧が気道内圧上限以上・吸気時間が周期に収まらない・Ti が最短未満の設定は拒否する', () => {
     const bad: Partial<VentSettings>[] = [
-      { mode: 'PCV', peepCmH2O: 10, pinspCmH2O: 30, plimCmH2O: 40 },
+      { mode: 'PCV', peepCmH2O: 10, pinspCmH2O: 40, plimCmH2O: 40 },
+      { mode: 'PCV', peepCmH2O: 10, pinspCmH2O: 10 }, // Pinsp（絶対圧）が PEEP 以下
+      { mode: 'PSV', peepCmH2O: 12, pinspCmH2O: 12 }, // バックアップの Pinsp も
       { mode: 'PSV', peepCmH2O: 50, psCmH2O: 0, plimCmH2O: 45 },
       { mode: 'PSV', peepCmH2O: 5, psCmH2O: 40, plimCmH2O: 40 },
       { mode: 'PCV', rrPerMin: 30, tiS: 1.8 },
@@ -112,10 +114,18 @@ describe('人工呼吸器 × 共通患者モデルの結合', () => {
     ];
     for (const b of bad) expect(validateVentSettings({ ...DEFAULT_SETTINGS, ...b }), JSON.stringify(b)).not.toEqual([]);
     const ok: Partial<VentSettings>[] = [
-      DEFAULT_SETTINGS, { mode: 'PCV', peepCmH2O: 10, pinspCmH2O: 29, plimCmH2O: 40 }, { mode: 'PCV', rrPerMin: 30, tiS: 1.6 },
+      DEFAULT_SETTINGS, { mode: 'PCV', peepCmH2O: 10, pinspCmH2O: 39, plimCmH2O: 40 }, { mode: 'PCV', rrPerMin: 30, tiS: 1.6 },
       { mode: 'VCV', peepCmH2O: 5, pinspCmH2O: 95, plimCmH2O: 40 }, // VCV では Pinsp を使わない
     ];
     for (const o of ok) expect(validateVentSettings({ ...DEFAULT_SETTINGS, ...o }), JSON.stringify(o)).toEqual([]);
+  });
+
+  it('MR-016: Pinsp は絶対圧。PCV の最高気道内圧は PEEP によらず Pinsp 付近', () => {
+    for (const peepCmH2O of [5, 10]) {
+      const s = run(start('adult-normal', { mode: 'PCV', pinspCmH2O: 25, peepCmH2O }), 20).sim.devices[0]?.state as VentState;
+      expect(s.last?.PIP, `PEEP ${peepCmH2O}`).toBeGreaterThan(23);
+      expect(s.last?.PIP, `PEEP ${peepCmH2O}`).toBeLessThan(26);
+    }
   });
 
   it('Slope 0（riseS 0）でも圧規定換気が NaN にならない', () => {

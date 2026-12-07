@@ -34,7 +34,8 @@ function settingsOf(S: Fixture['initial']['S']): VentSettings {
   const n = (k: string) => S[k] as number;
   return {
     mode: S.mode as VentSettings['mode'], vcBy: S.vcBy as VentSettings['vcBy'], flowLpm: n('flow'), vtMl: n('VT'),
-    wave: S.wave as VentSettings['wave'], pinspCmH2O: n('Pinsp'), psCmH2O: n('PS'), rrPerMin: n('f'), tiS: n('Ti'),
+    // vent-sim の Pinsp は PEEP 上、CE-sim は絶対圧（MR-016）
+    wave: S.wave as VentSettings['wave'], pinspCmH2O: n('Pinsp') + n('PEEP'), psCmH2O: n('PS'), rrPerMin: n('f'), tiS: n('Ti'),
     eipS: n('EIP'), peepCmH2O: n('PEEP'), fio2Pct: n('FiO2'), triggerLpm: n('trig'), riseS: n('rise'), esensPct: n('esens'),
     plimCmH2O: n('Plim'), ploCmH2O: n('Plo'), mvHiLpm: n('MVhi'), mvLoLpm: n('MVlo'), fHiPerMin: n('fhi'), apneaS: n('apnea'),
   };

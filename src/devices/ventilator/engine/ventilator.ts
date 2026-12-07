@@ -42,9 +42,9 @@ export interface VentSettings {
   apneaS: number;
 }
 
-/** 既定値は vent-sim DEFAULTS（教科書 表6-5、成人 60 kg） */
+/** 既定値は vent-sim DEFAULTS（教科書 表6-5、成人 60 kg）。pinspCmH2O は絶対圧なので vent-sim の 15（PEEP 上）＋PEEP 5 */
 export const DEFAULT_SETTINGS: VentSettings = {
-  mode: 'VCV', vcBy: 'Ti', flowLpm: 40, vtMl: 500, wave: 'square', pinspCmH2O: 15, psCmH2O: 5,
+  mode: 'VCV', vcBy: 'Ti', flowLpm: 40, vtMl: 500, wave: 'square', pinspCmH2O: 20, psCmH2O: 5,
   rrPerMin: 15, tiS: 1.0, eipS: 0, peepCmH2O: 5, fio2Pct: 50, triggerLpm: 3, riseS: 0.2, esensPct: 25,
   plimCmH2O: 40, ploCmH2O: 8, mvHiLpm: 12, mvLoLpm: 4, fHiPerMin: 40, apneaS: 10,
 };
@@ -52,7 +52,7 @@ export const DEFAULT_SETTINGS: VentSettings = {
 /**
  * 設定の範囲。換気設定は Dräger Evita V800 製品情報（DMC-106111、技術仕様 p.8–10）の成人の設定範囲に合わせた（MR-013）。
  * 同資料に設定範囲の記載が無い項目（EIP・アラーム上下限）は vent-sim DEF 表のまま（頁は『臨床工学講座 呼吸療法装置』）。
- * 注: CE-sim の pinspCmH2O・psCmH2O は PEEP からの上乗せ圧として扱う。
+ * 注: pinspCmH2O は大気圧基準の絶対圧（Evita と同じ。MR-016、教員判断 2026-12-07）。psCmH2O は PEEP からの上乗せ圧。
  * 信頼境界（設定変更の入口）で検査する。
  */
 export const SETTING_RANGES: Record<Exclude<keyof VentSettings, 'mode' | 'vcBy' | 'wave'>, [min: number, max: number, source: string]> = {
@@ -90,7 +90,10 @@ export function validateVentSettings(set: VentSettings): string[] {
   if (e.length) return e;
   // 相互制約（教員判断 2026-12-07）。黙って丸めたり毎呼吸打ち切ったりせず、入口で拒否する
   const peaks = [set.peepCmH2O];
-  if (set.mode !== 'VCV') peaks.push(set.peepCmH2O + set.pinspCmH2O); // PCV と PSV のバックアップ
+  if (set.mode !== 'VCV') {
+    peaks.push(set.pinspCmH2O); // PCV と PSV のバックアップ（絶対圧）
+    if (set.pinspCmH2O <= set.peepCmH2O) e.push(`吸気圧 Pinsp ${set.pinspCmH2O} cmH2O が PEEP ${set.peepCmH2O} 以下（Pinsp は絶対圧）`);
+  }
   if (set.mode === 'PSV') peaks.push(set.peepCmH2O + set.psCmH2O);
   if (Math.max(...peaks) >= set.plimCmH2O) e.push(`PEEP＋吸気圧 ${Math.max(...peaks)} cmH2O が気道内圧上限 ${set.plimCmH2O} 以上`);
   const ti = set.mode === 'VCV' ? vcTi(set) + set.eipS : set.tiS, maxTi = period(set) - K.minTiS.value;
@@ -167,7 +170,8 @@ const vcTi = (set: VentSettings) =>
 function effTi(set: VentSettings, vc = false) {
   return Math.max(K.minTiS.value, Math.min(vc ? vcTi(set) : set.tiS, period(set) - (vc ? set.eipS : 0) - K.minTiS.value));
 }
-const inspP = (set: VentSettings, type: BreathType) => (type === 'PS' ? set.psCmH2O : set.pinspCmH2O);
+/** PEEP からの上乗せ圧。Pinsp は絶対圧（MR-016）、Psupp は PEEP 上 */
+const inspP = (set: VentSettings, type: BreathType) => (type === 'PS' ? set.psCmH2O : set.pinspCmH2O - set.peepCmH2O);
 function newType(set: VentSettings, s: VentState): BreathType {
   if (set.mode === 'VCV') return 'VC';
   if (set.mode === 'PCV') return 'PC';
