@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { createPatient } from '../../src/core/patient/presets';
 import { attach, prepare, setDeviceSettings, setDeviceState, tick, type Simulation } from '../../src/core/simulation';
 import type { DeviceEvent } from '../../src/core/device';
-import ventilator, { DEFAULT_SETTINGS, releaseBackup, validateVentSettings, type VentSettings, type VentState } from '../../src/devices/ventilator/engine';
+import ventilator, { DEFAULT_SETTINGS, minuteVA, releaseBackup, validateVentSettings, type VentSettings, type VentState } from '../../src/devices/ventilator/engine';
 
 const start = (preset: string, s: Partial<VentSettings> = {}) => {
   const patient = createPatient(preset);
@@ -84,6 +84,26 @@ describe('人工呼吸器 × 共通患者モデルの結合', () => {
     sim = run({ ...sim, patient: { ...sim.patient, respiratory: resp as typeof sim.patient.respiratory } }, 120).sim;
     expect(spo2Before).toBeGreaterThan(95);
     expect(sim.patient.gasExchange.spo2Pct).toBeLessThan(92); // PEEP での改善は上の ARDS テストで確認
+  });
+
+  it('MR-009: 回路開放で FRC の酸素が減り脱飽和する。室内気は 1 分で SpO2 90 未満、FiO2 100% なら 2 分でも保たれ、再接続で回復', () => {
+    const openFor = (fio2Pct: number, seconds: number) => {
+      const sim = run(start('adult-normal', { fio2Pct }), 20).sim;
+      return run(setDeviceState<VentState>(sim, 'ventilator', (s) => ({ ...s, circuitOpen: true })), seconds).sim;
+    };
+    const air = openFor(21, 60);
+    expect(air.patient.gasExchange.spo2Pct).toBeLessThan(90);
+    expect(openFor(100, 120).patient.gasExchange.spo2Pct).toBeGreaterThan(98);
+    const back = run(setDeviceState<VentState>(air, 'ventilator', (s) => ({ ...s, circuitOpen: false })), 60).sim;
+    expect(back.patient.gasExchange.spo2Pct).toBeGreaterThan(90);
+  });
+
+  it('MR-010: 過膨張（Pplat 28 超）の死腔ぶん肺胞換気量が減る', () => {
+    const { sim } = run(start('adult-ards-moderate'), 30);
+    const s = sim.devices[0]?.state as VentState;
+    const withPplat = (PplatTrue: number): VentState => ({ ...s, last: s.last && { ...s.last, PplatTrue } });
+    const normal = minuteVA(sim.patient, withPplat(25)), over = minuteVA(sim.patient, withPplat(38));
+    expect(over / normal).toBeCloseTo(1 - (38 - 28) * 0.008, 6);
   });
 
   it('決定論: 同じ操作列なら同じ患者状態とイベント', () => {

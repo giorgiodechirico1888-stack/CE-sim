@@ -66,7 +66,7 @@ function stateOf(f: Fixture): VentState {
     btype: pick('btype'), Prel: pick('Prel'), trigAt: pick('trigAt'), pmLP: pick('pmLP'), modeT: pick('modeT'), b: { ...sim.b },
     hist: structuredClone(f.initial.hist), last: structuredClone(f.initial.measLast), plimCount,
     pplat: null, peepTotal: null,
-    circuitOpen: (f.initial.P.open as number) > 0 && f.initial.P.openKind === 'open', offEnd: null, backupTrig: 0,
+    circuitOpen: (f.initial.P.open as number) > 0 && f.initial.P.openKind === 'open', offEnd: null, offStart: null, backupTrig: 0,
   };
 }
 

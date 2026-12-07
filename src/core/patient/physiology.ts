@@ -16,6 +16,8 @@ export interface PhysiologyInputs {
   apnea: boolean;
   /** 換気再開直後、肺胞換気量の窓に無呼吸の空白が残る間は PaCO2 を上げない（VS relax()） */
   holdPaco2Rise?: boolean;
+  /** 無呼吸の継続時間 s（MR-009: FRC の酸素貯蔵が減って PAO2 が下がる）。無いときは 0 */
+  apneaDurationS?: number;
 }
 
 const clamp = (x: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, x));
@@ -28,6 +30,10 @@ export function saturation(po2MmHg: number): number {
 
 const o2Content = (po2MmHg: number) =>
   M.o2BindingMlPerG.value * M.hemoglobinGPerDl.value * saturation(po2MmHg) + M.o2SolubilityMlPerDlMmHg.value * po2MmHg;
+
+/** 無呼吸中の PAO2 低下速度 mmHg/s（MR-009） */
+export const apneaPao2FallMmHgPerS = () =>
+  (M.apneaVo2MlPerMin.value / 60) * M.alveolarGasConstMmHg.value / M.apneaFrcMl.value;
 
 /** PEEP 依存のシャント率。VS shunt() のうち患者タイプ分のみ */
 export function shuntFraction(r: PatientState['respiratory'], peepCmH2O: number): number {
@@ -53,7 +59,10 @@ export function targets(patient: PatientState, inp: PhysiologyInputs) {
   const vco2 = g.vco2MlPerMin ?? 200;
   const paco2 = clamp((M.alveolarVentilationConst.value * vco2) / va, M.paco2MinMmHg.value, M.paco2MaxMmHg.value);
   // 肺胞気式は現在の PaCO2 を使う（vent-sim と同じ）
-  const pAo2 = Math.max(M.pao2FloorMmHg.value, inp.fio2 * M.alveolarGasConstMmHg.value - g.paco2MmHg / M.respiratoryQuotient.value);
+  // MR-009（教員判断 2026-12-07）: 無呼吸中は FRC の O2 が VO2 で消費され、PAO2 が VO2·713/FRC [mmHg/s] で下がる
+  const apneaDropMmHg = inp.apnea ? (inp.apneaDurationS ?? 0) * apneaPao2FallMmHgPerS() : 0;
+  const pAo2 = Math.max(M.pao2FloorMmHg.value,
+    inp.fio2 * M.alveolarGasConstMmHg.value - g.paco2MmHg / M.respiratoryQuotient.value - apneaDropMmHg);
   const s = shuntFraction(patient.respiratory, inp.peepCmH2O);
   const ca = o2Content(pAo2) - (M.avO2DiffMlPerDl.value * s) / (1 - s);
   // 動脈血酸素含量から PaO2 を二分法で逆算（VS targets()）

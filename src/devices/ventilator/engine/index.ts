@@ -29,6 +29,7 @@ const ventilator: DeviceModule<VentState, VentSettings> = {
         meanAirwayPressureCmH2O: last ? last.Pmean : 8,
         autoPeepCmH2O: last ? last.autoPEEP : 0,
         apnea: s.circuitOpen,
+        apneaDurationS: s.offStart === null ? 0 : s.t - s.offStart,
         holdPaco2Rise: s.offEnd !== null && s.t - s.offEnd < K.paco2HoldAfterApneaS.value,
       },
       patient: {

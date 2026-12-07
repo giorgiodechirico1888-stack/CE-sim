@@ -139,6 +139,8 @@ export interface VentState {
   pplat: Measurement | null; peepTotal: Measurement | null;
   /** 回路開放（開放式吸引など）。換気が止まる */
   circuitOpen: boolean;
+  /** 回路開放（換気停止）が始まった時刻 s。開放中でなければ null（MR-009） */
+  offStart: number | null;
   /** バックアップ中に連続した患者トリガの回数（MR-015） */
   backupTrig: number;
   /** 最後に換気が止まっていた時刻（VS sim.offEnd） */
@@ -195,6 +197,11 @@ function deadFrac(patient: PatientState, s: VentState) {
   if (pp && pp > K.deadFracPplatThresholdCmH2O.value) d += (pp - K.deadFracPplatThresholdCmH2O.value) * K.deadFracPerPplat.value;
   return clamp(d, K.deadFracMin.value, K.deadFracMax.value);
 }
+/** 過膨張（Pplat 高値）による肺胞死腔の増加分（deadFrac の Pplat 項。MR-010 で肺胞換気量にも効かせる） */
+function overdistDeadFrac(s: VentState) {
+  const pp = s.last && s.last.PplatTrue;
+  return pp && pp > K.deadFracPplatThresholdCmH2O.value ? (pp - K.deadFracPplatThresholdCmH2O.value) * K.deadFracPerPplat.value : 0;
+}
 const petCO2 = (patient: PatientState, s: VentState) => patient.gasExchange.paco2MmHg * (1 - deadFrac(patient, s));
 
 /** 測定値（プラトー圧など）は換気設定と肺が同じ間だけ有効（VS measKey: アラーム設定は含めない） */
@@ -218,7 +225,7 @@ export function initVentState(patient: PatientState, set: VentSettings): VentSta
     t: 0, mph: 0, V, phase: 'exp', pt: 0, lastStart: -4, lastMand: -4, prevInterval: 4, started: false, backup: false,
     holdI: false, holdE: false, Paw: 5, Qm: 0, Qp: 0, volTrace: 0, co2: 0, ve: 0, co2max: 0, etco2: null, pet: 38,
     cslope: 0.04, btype: 'VC', Prel: 0, trigAt: null, pmLP: 0, modeT: 0, b: newBreath(0, V, '時間', 'VC'),
-    hist: [], last: null, plimCount: 0, pplat: null, peepTotal: null, circuitOpen: false, offEnd: null, backupTrig: 0,
+    hist: [], last: null, plimCount: 0, pplat: null, peepTotal: null, circuitOpen: false, offEnd: null, offStart: null, backupTrig: 0,
   };
 }
 
@@ -368,7 +375,7 @@ function step1(patient: PatientState, s: VentState, set: VentSettings) {
   s.Paw = Paw; s.Qm = Qm; s.Qp = Qp;
   s.b.PIP = Math.max(s.b.PIP, Paw); s.b.PawInt += Paw * DT;
   s.volTrace += Qm * DT * 1000;
-  if (ventOff(s)) s.offEnd = s.t; // VS relax() の sim.offEnd（PaCO2 上昇抑制の判定用）
+  if (ventOff(s)) { s.offEnd = s.t; s.offStart ??= s.t; } else s.offStart = null; // offEnd は VS relax() の sim.offEnd
   s.t += DT; s.pt += DT;
   const rate = patient.respiratory.spontaneousRrPerMin ?? 0;
   if (rate > 0) s.mph += (DT * rate) / 60;
@@ -399,7 +406,9 @@ export function minuteVA(patient: PatientState, s: VentState) {
   const span = breathSpan(s, recent);
   const vd = (patient.respiratory.deadSpaceMl ?? 150) / 1000;
   const va = (recent.reduce((a, h) => a + Math.max(0, h.VTp - vd), 0) * 60) / span;
-  return Math.max(K.minVentilationLpm.value, va);
+  // MR-010（教員判断 2026-12-07）: 過膨張の死腔は換気に寄与しない → PaCO2 が上がる（vent-sim はカプノのみ）
+  const overdist = Math.min(K.deadFracMax.value, overdistDeadFrac(s));
+  return Math.max(K.minVentilationLpm.value, va * (1 - overdist));
 }
 
 /** 分時換気量 L/min と呼吸回数 /min（VS minuteStats()） */

@@ -12,9 +12,9 @@
 | MR-005 | src/core/patient/params.ts | MAP・HR の経験式（基準 93/78、各係数） | vent-sim targets() | 教育用近似として許容か | open |
 | MR-006 | src/core/patient/params.ts | 脈圧 40 mmHg 固定で SBP/DBP を MAP から配分（CE-sim 追加） | atlan-sim circulation.ts の配分比 | 固定脈圧でよいか | open |
 | MR-007 | src/core/patient/presets.ts | 体重 60 kg 固定、腎性代償なし（HCO3 24 固定） | vent-sim の前提 | MVP のシナリオ範囲で問題ないか | open |
-| MR-008 | src/devices/ventilator/engine | EtCO2 を書くモジュールが無かった | — | Phase 2 で人工呼吸器が vent-sim のカプノグラムから書くようにした（換気停止中の残存は MR-012） | changed |
-| MR-009 | src/core/patient/physiology.ts | 無呼吸中も PAO2 = FiO2·713 − PaCO2/0.8 のままで、肺胞 O2 の消費・FRC による脱飽和を表さない。回路外れでも SpO2 がほとんど下がらない（参照実装も同じ） | vent-sim targets() | MVP で脱飽和を表現するか、どの式で | open |
-| MR-010 | src/core/patient/physiology.ts | PEEP の害が Pmean 経由の MAP 低下と Pplat のみ。過膨張による死腔増加・静脈還流低下によるシャント／CO 変化なし。「PEEP は高いほど良い」と学ぶおそれ | vent-sim の範囲 | 教育目的上どこまで表現するか | open |
+| MR-008 | src/devices/ventilator/engine | EtCO2 を書くモジュールが無かった | 教員判断 2026-12-07 | 人工呼吸器がメインストリームのカプノグラムから書く設計で確定（モニタは表示。サイドストリームは将来別の書き手として追加） | changed |
+| MR-009 | src/core/patient/physiology.ts | 無呼吸中も PAO2 が FiO2 から計算され、回路外れで SpO2 がほとんど下がらなかった | 教員判断 2026-12-07 | 無呼吸中は PAO2 を VO2·713/FRC [mmHg/s] ずつ下げる（FRC の O2 貯蔵モデル。VO2 250 mL/min は edu_model、FRC 2400 mL は unverified_placeholder）。室内気で約 1 分で SpO2 90 未満、FiO2 100% では 4 分でも保たれる。病態別 FRC・開放式吸引時の室内気流入は未表現 | changed |
+| MR-010 | src/devices/ventilator/engine/ventilator.ts | PEEP の害が Pmean 経由の MAP 低下だけで「PEEP は高いほど良い」と学ぶおそれ | 教員判断 2026-12-07 | 過膨張（Pplat 28 超）の肺胞死腔（vent-sim deadFrac の Pplat 項）を肺胞換気量にも効かせ、PaCO2 が上がるようにした。心拍出量低下による酸素運搬の低下は未表現 | changed |
 | MR-011 | src/core/patient/physiology.ts | stepPhysiology は fio2 の範囲（0.21–1.0）を検査しない | — | 入力側（機器 effects の合成）で検査するか | open |
 | MR-012 | src/devices/ventilator/engine/index.ts | 呼気の途中で回路が開くと co2max が残り、EtCO2 が直前の値のまま出続けた（vent-sim 継承） | 教員判断 2026-12-07 | 回路開放中は EtCO2 を消し（0）、再接続後も最初の呼気が測れるまで 0（開放前の値を持ち越さない）。`vcv-disconnect` golden との差は意図的として明示。`tests/unit/simulation.test.ts` MR-012 | changed |
 | MR-013 | src/devices/ventilator/engine/ventilator.ts | 設定の上下限（SETTING_RANGES） | 教員判断 2026-12-07: Dräger Evita V800 製品情報 DMC-106111 技術仕様 p.8–10（成人）に合わせた。Slope 0 は即時立ち上がりとして扱う | EIP・アラーム上下限（Plim/Plo/MV/f）は同資料に設定範囲の記載が無く vent-sim DEF のまま。相互制約（教員判断 2026-12-07）: Pinsp（絶対圧）または PEEP＋Psupp ≥ Plim、Pinsp ≤ PEEP、Ti（VCV は＋EIP）> 周期−最短呼気、VCV の VT/流量から決まる Ti < 最短を入口で拒否。Ti 下限は Evita の 0.11 s ではなくエンジンの最短 0.3 s（VENT.minTiS, unverified_placeholder）。MR-016 も参照 | changed |
