@@ -73,6 +73,8 @@ function stateOf(f: Fixture): VentState {
 const MONITOR_ALARMS = /^(SpO2低下|血圧低下)/;
 /** vent-sim との意図的な差（教員判断 2026-12-07）。ケース名 → 追加されるアラーム label */
 const INTENDED_EXTRA_ALARMS: Record<string, string[]> = { 'vcv-disconnect': ['無呼吸'] };
+/** 回路開放中に EtCO2 を消すケース（MR-012）。vent-sim は開放前の値を保持する */
+const INTENDED_ETCO2_CLEARED = new Set(['vcv-disconnect']);
 
 const fixtures = readdirSync(DIR).filter((n) => n.endsWith('.json'));
 
@@ -104,7 +106,8 @@ describe('人工呼吸器エンジン: vent-sim golden トレースとの一致'
         }
         expect([h.trig, h.plim, h.btype]).toEqual([r.trig, r.plim, r.btype]);
       });
-      expect(s.etco2 ?? NaN).toBeCloseTo(f.final.etco2 ?? NaN, 9);
+      if (INTENDED_ETCO2_CLEARED.has(f.case)) expect(s.etco2).toBeNull();
+      else expect(s.etco2 ?? NaN).toBeCloseTo(f.final.etco2 ?? NaN, 9);
       expect(s.backup).toBe(f.final.backup);
       const ms = minuteStats(s);
       expect(ms.MV).toBeCloseTo(f.final.minuteStats.MV, 9);

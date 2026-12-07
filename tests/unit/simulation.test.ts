@@ -54,6 +54,16 @@ describe('人工呼吸器 × 共通患者モデルの結合', () => {
   });
 
   // MR-012（vent-sim から継承した問題を修正）: 呼気の途中で回路が開いても EtCO2 を残さない
+  it('MR-012: 再接続後は開放前の EtCO2 を出さず、最初の呼気の後に新しい値を出す', () => {
+    let sim = run(start('adult-normal', { rrPerMin: 6, apneaS: 30 }), 30).sim; // 周期 10 s で持ち越しを見やすく
+    sim = run(setDeviceState<VentState>(sim, 'ventilator', (s) => ({ ...s, circuitOpen: true })), 15).sim;
+    sim = setDeviceState<VentState>(sim, 'ventilator', (s) => ({ ...s, circuitOpen: false }));
+    const r1 = run(sim, 5); // 再接続直後の 1 呼吸目（呼気途中）
+    expect(r1.sim.patient.gasExchange.etco2MmHg).toBeLessThan(1);
+    const r2 = run(r1.sim, 10); // 2 呼吸目の開始で 1 呼吸目の呼気 CO2 が確定
+    expect(r2.sim.patient.gasExchange.etco2MmHg).toBeGreaterThan(20);
+  });
+
   it('MR-012: 回路開放 60 秒後に EtCO2 が 0 になる', () => {
     let sim = run(start('adult-normal'), 20).sim;
     sim = setDeviceState<VentState>(sim, 'ventilator', (s) => ({ ...s, circuitOpen: true }));

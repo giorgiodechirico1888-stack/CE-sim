@@ -299,6 +299,8 @@ function step1(patient: PatientState, s: VentState, set: VentSettings) {
   let Paw: number, Qp: number, Qm: number;
   if (ventOff(s)) {
     if (s.phase !== 'exp') { s.phase = 'exp'; s.pt = 0; s.Prel = 0; }
+    // MR-012（教員判断）: 開放前の EtCO2 を再接続後に持ち越さない。再接続後は最初の呼気が測れるまで 0
+    s.etco2 = null; s.co2max = 0;
     Paw = 0; Qp = (pm - Pel - K.openCircuitPullCmH2O.value) / L.Re; Qm = 0;
   } else if (s.phase === 'insp') {
     if (s.btype === 'VC') {
