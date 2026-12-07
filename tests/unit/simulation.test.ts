@@ -111,6 +111,19 @@ describe('人工呼吸器 × 共通患者モデルの結合', () => {
     }
   });
 
+  it('MR-014: 周期 60/RR が apneaS より長い設定では無呼吸アラームが出る（Tapn の定義どおり、教員判断）', () => {
+    const r = run(start('adult-normal', { rrPerMin: 5, apneaS: 10 }), 30);
+    expect(r.events.some((e) => e.type === 'device.alarm.raise' && e.payload.code === 'APNEA')).toBe(true);
+  });
+
+  it('MR-014: 呼気ホールドの時間は無呼吸時間に数えない', () => {
+    let sim = run(start('adult-normal', { rrPerMin: 12, apneaS: 5.5 }), 20).sim; // 周期 5 s、ホールド 1 s を数えると 6 s > apneaS
+    sim = setDeviceState<VentState>(sim, 'ventilator', (s) => ({ ...s, holdE: true }));
+    const r = run(sim, 10);
+    expect(r.sim.devices[0]?.state as VentState).toSatisfy((s: VentState) => s.peepTotal !== null); // ホールドが実際に行われた
+    expect(r.events.some((e) => e.payload.code === 'APNEA')).toBe(false);
+  });
+
   it('MR-014: 通常の VCV では無呼吸アラームが出ない', () => {
     expect(run(start('adult-normal'), 60).events.some((e) => e.payload.code === 'APNEA')).toBe(false);
   });
