@@ -61,7 +61,8 @@ export const SETTING_RANGES: Record<Exclude<keyof VentSettings, 'mode' | 'vcBy' 
   pinspCmH2O: [1, 95, 'Evita V800 DMC-106111 p.8 吸気圧'],
   psCmH2O: [0, 95, 'Evita V800 DMC-106111 p.8 プレッシャーサポート'],
   rrPerMin: [0.5, 98, 'Evita V800 DMC-106111 p.8 呼吸回数（成人）'],
-  tiS: [0.11, 10, 'Evita V800 DMC-106111 p.8 吸気時間（成人）'],
+  // Evita は 0.11 s からだが、エンジンの最短吸気時間（VENT.minTiS）未満は効かないので下限を上げた（教員判断 2026-12-07）
+  tiS: [K.minTiS.value, 10, 'Evita V800 DMC-106111 p.8 吸気時間（成人 0.11–10 s）。下限は VENT.minTiS'],
   eipS: [0, 2, 'VS DEF.EIP（p.148）'],
   peepCmH2O: [0, 50, 'Evita V800 DMC-106111 p.8 PEEP'],
   fio2Pct: [21, 100, 'Evita V800 DMC-106111 p.9 酸素濃度'],
@@ -86,6 +87,15 @@ export function validateVentSettings(set: VentSettings): string[] {
     const v = set[k as keyof typeof SETTING_RANGES];
     if (!(Number.isFinite(v) && v >= min && v <= max)) e.push(`${k}: ${v} は ${min}〜${max} の範囲外`);
   }
+  if (e.length) return e;
+  // 相互制約（教員判断 2026-12-07）。黙って丸めたり毎呼吸打ち切ったりせず、入口で拒否する
+  const peaks = [set.peepCmH2O];
+  if (set.mode !== 'VCV') peaks.push(set.peepCmH2O + set.pinspCmH2O); // PCV と PSV のバックアップ
+  if (set.mode === 'PSV') peaks.push(set.peepCmH2O + set.psCmH2O);
+  if (Math.max(...peaks) >= set.plimCmH2O) e.push(`PEEP＋吸気圧 ${Math.max(...peaks)} cmH2O が気道内圧上限 ${set.plimCmH2O} 以上`);
+  const ti = set.mode === 'VCV' ? vcTi(set) + set.eipS : set.tiS, maxTi = period(set) - K.minTiS.value;
+  if (ti > maxTi) e.push(`吸気時間${set.mode === 'VCV' ? '（＋EIP）' : ''} ${ti.toFixed(2)} s が呼吸周期から最短呼気時間を引いた ${maxTi.toFixed(2)} s を超える`);
+  if (set.mode === 'VCV' && vcTi(set) < K.minTiS.value) e.push(`一回換気量と流量から決まる吸気時間 ${vcTi(set).toFixed(2)} s が最短 ${K.minTiS.value} s 未満`);
   return e;
 }
 

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createPatient } from '../../src/core/patient/presets';
 import { attach, prepare, setDeviceSettings, setDeviceState, tick, type Simulation } from '../../src/core/simulation';
 import type { DeviceEvent } from '../../src/core/device';
-import ventilator, { DEFAULT_SETTINGS, releaseBackup, type VentSettings, type VentState } from '../../src/devices/ventilator/engine';
+import ventilator, { DEFAULT_SETTINGS, releaseBackup, validateVentSettings, type VentSettings, type VentState } from '../../src/devices/ventilator/engine';
 
 const start = (preset: string, s: Partial<VentSettings> = {}) => {
   const patient = createPatient(preset);
@@ -88,6 +88,24 @@ describe('人工呼吸器 × 共通患者モデルの結合', () => {
       expect(() => setDeviceSettings<VentSettings>(sim, 'ventilator', (s) => ({ ...s, ...bad })), JSON.stringify(bad)).toThrow(/設定が不正/);
     }
     expect(() => attach(ventilator, createPatient('adult-normal'), { ...DEFAULT_SETTINGS, riseS: -0.1 })).toThrow(/riseS/);
+  });
+
+  it('相互制約: PEEP＋吸気圧が気道内圧上限以上・吸気時間が周期に収まらない・Ti が最短未満の設定は拒否する', () => {
+    const bad: Partial<VentSettings>[] = [
+      { mode: 'PCV', peepCmH2O: 10, pinspCmH2O: 30, plimCmH2O: 40 },
+      { mode: 'PSV', peepCmH2O: 50, psCmH2O: 0, plimCmH2O: 45 },
+      { mode: 'PSV', peepCmH2O: 5, psCmH2O: 40, plimCmH2O: 40 },
+      { mode: 'PCV', rrPerMin: 30, tiS: 1.8 },
+      { mode: 'VCV', rrPerMin: 20, tiS: 2, eipS: 1 },
+      { mode: 'VCV', vcBy: 'flow', vtMl: 100, flowLpm: 120 },
+      { tiS: 0.2 },
+    ];
+    for (const b of bad) expect(validateVentSettings({ ...DEFAULT_SETTINGS, ...b }), JSON.stringify(b)).not.toEqual([]);
+    const ok: Partial<VentSettings>[] = [
+      DEFAULT_SETTINGS, { mode: 'PCV', peepCmH2O: 10, pinspCmH2O: 29, plimCmH2O: 40 }, { mode: 'PCV', rrPerMin: 30, tiS: 1.6 },
+      { mode: 'VCV', peepCmH2O: 5, pinspCmH2O: 95, plimCmH2O: 40 }, // VCV では Pinsp を使わない
+    ];
+    for (const o of ok) expect(validateVentSettings({ ...DEFAULT_SETTINGS, ...o }), JSON.stringify(o)).toEqual([]);
   });
 
   it('Slope 0（riseS 0）でも圧規定換気が NaN にならない', () => {
