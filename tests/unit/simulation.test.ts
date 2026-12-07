@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { createPatient } from '../../src/core/patient/presets';
 import { attach, prepare, setDeviceSettings, setDeviceState, tick, type Simulation } from '../../src/core/simulation';
@@ -68,6 +69,21 @@ describe('人工呼吸器 × 共通患者モデルの結合', () => {
     let sim = run(start('adult-normal'), 20).sim;
     sim = setDeviceState<VentState>(sim, 'ventilator', (s) => ({ ...s, circuitOpen: true }));
     expect(run(sim, 60).sim.patient.gasExchange.etco2MmHg).toBeLessThan(1);
+  });
+
+  it('シナリオ ards-peep-titration: 正常で始まり、timeline の増悪後に低酸素になる', () => {
+    const sc = JSON.parse(readFileSync('scenarios/ards-peep-titration.json', 'utf-8')) as {
+      initialPatient: string; initialDeviceSettings: { ventilator: Partial<VentSettings> };
+      timeline: { action: string; target: string; value: number | boolean }[];
+    };
+    let sim = run(start(sc.initialPatient, sc.initialDeviceSettings.ventilator), 30).sim;
+    const spo2Before = sim.patient.gasExchange.spo2Pct;
+    // shortcut: ScenarioRunner（Phase 4）が無いので ramp の終値を一度に適用する。Runner ができたら置き換える
+    const resp: Record<string, unknown> = { ...sim.patient.respiratory };
+    for (const ev of sc.timeline) if (ev.action.startsWith('patient.')) resp[ev.target.replace('respiratory.', '')] = ev.value;
+    sim = run({ ...sim, patient: { ...sim.patient, respiratory: resp as typeof sim.patient.respiratory } }, 120).sim;
+    expect(spo2Before).toBeGreaterThan(95);
+    expect(sim.patient.gasExchange.spo2Pct).toBeLessThan(92); // PEEP での改善は上の ARDS テストで確認
   });
 
   it('決定論: 同じ操作列なら同じ患者状態とイベント', () => {
