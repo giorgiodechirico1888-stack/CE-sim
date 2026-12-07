@@ -414,9 +414,10 @@ export function ventAlarms(s: VentState, set: VentSettings): Alarm[] {
   if (s.circuitOpen) a.push({ code: 'CIRCUIT_OPEN', priority: 'high', label: '回路開放（開放式吸引中）' });
   if (s.plimCount > 0) a.push({ code: 'PAW_HIGH', priority: 'high', label: '気道内圧上限' });
   if (s.backup) a.push({ code: 'APNEA_BACKUP', priority: 'high', label: '無呼吸・バックアップ換気中' });
-  // MR-014: VCV/PCV で apneaS を超えて呼吸が始まらない（回路開放など送気停止）。
+  // MR-014: apneaS を超えて呼吸が始まらない（回路開放など送気停止）。PSV は通常バックアップへ移るので、
+  // ここに来るのは回路開放中でバックアップ判定が止まっているとき（教員判断 2026-12-07）。
   // 周期 60/RR > apneaS の設定でも鳴らす（Tapn の定義どおり、教員判断）。操作者の呼気ホールド中の時間は数えない（ホールド後は必ず次の呼吸が始まる）
-  else if (set.mode !== 'PSV' && s.t - s.lastStart - (s.phase === 'ehold' ? s.pt : 0) > set.apneaS) a.push({ code: 'APNEA', priority: 'high', label: '無呼吸' });
+  else if (s.t - s.lastStart - (s.phase === 'ehold' ? s.pt : 0) > set.apneaS) a.push({ code: 'APNEA', priority: 'high', label: '無呼吸' });
   // PS 0（CPAP）の呼吸は最高圧が PEEP なので対象外
   if (last && last.PIP < set.ploCmH2O && !(last.btype === 'PS' && set.psCmH2O === 0)) a.push({ code: 'PAW_LOW', priority: 'high', label: '気道内圧下限' });
   if (warm) {

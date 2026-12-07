@@ -115,9 +115,12 @@ describe('人工呼吸器 × 共通患者モデルの結合', () => {
     expect(s.hist.length).toBeGreaterThan(0);
   });
 
-  it('MR-014: VCV で回路開放が apneaS を超えると無呼吸アラーム、再接続で解除', () => {
-    for (const mode of ['VCV', 'PCV'] as const) {
+  it('MR-014: VCV・PCV・PSV で回路開放が apneaS を超えると無呼吸アラーム、再接続で解除', () => {
+    for (const mode of ['VCV', 'PCV', 'PSV'] as const) {
+      // PSV は自発呼吸を出してバックアップから PSV に戻してから開放する
       let sim = run(start('adult-normal', { mode, apneaS: 10 }), 20).sim;
+      if (mode === 'PSV') sim = run({ ...sim, patient: { ...sim.patient, respiratory: { ...sim.patient.respiratory, spontaneousEffortCmH2O: 6, spontaneousRrPerMin: 18 } } }, 10).sim;
+      expect((sim.devices[0]?.state as VentState).backup, mode).toBe(false);
       sim = setDeviceState<VentState>(sim, 'ventilator', (s) => ({ ...s, circuitOpen: true }));
       // 最後の呼吸開始から数えるので、開放から apneaS − 周期（4 s）以降に出る
       const before = run(sim, 5);
