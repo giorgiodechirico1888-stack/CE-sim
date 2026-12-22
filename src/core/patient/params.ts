@@ -57,7 +57,7 @@ export const PHYSIOLOGY = {
   tauPao2S: p(25, 's', 'unverified_placeholder', 'relax() k(25)（VS relax()）'),
   tauCirculationS: p(10, 's', 'unverified_placeholder', 'relax() k(10)（VS relax()）'),
   settleIterations: p(60, '回', 'edu_model', '開始時の定常化の反復回数（VS settleGas()）'),
-  apneaVo2MlPerMin: p(250, 'mL/min', 'edu_model', 'CE-sim 追加（MR-009）: 無呼吸中の FRC の O2 消費に使う酸素消費量（成人の代表値）'),
-  apneaFrcMl: p(2400, 'mL', 'unverified_placeholder', 'CE-sim 追加（MR-009）: 無呼吸中の O2 貯蔵とする FRC（成人の代表値。病態・体格で変わる。要専門家確認）'),
-  apneaPaco2RiseMmHgPerS: p(0.1, 'mmHg/s', 'unverified_placeholder', '無呼吸時 約 6 mmHg/min（VS relax()）'),
+  apneaVo2MlPerMin: p(250, 'mL/min', 'spec_verified', 'CE-sim 追加（MR-009）: 成人の安静時酸素消費量。『呼吸・循環ダイナミズム』PDF p.35、『TEXT 麻酔・蘇生学 改訂4版』PDF p.224'),
+  apneaFrcMl: p(2400, 'mL', 'unverified_placeholder', 'CE-sim 追加（MR-009）: 無呼吸中の O2 貯蔵とする FRC。資料の代表値は 2000〜2500 mL（『新 人工呼吸器ケアのすべてがわかる本』PDF p.382、『臨床工学 集中治療学』PDF p.111）、仰臥位で 0.7〜0.8 L 減り ARDS では著減（『呼吸・循環ダイナミズム』PDF p.26）。要専門家確認'),
+  apneaPaco2RiseMmHgPerS: p(0.1, 'mmHg/s', 'unverified_placeholder', '無呼吸時 約 6 mmHg/min（VS relax()）。資料では約 3 mmHg/min（『The ICU Book』PDF p.676）→ MR-004 で確認待ち'),
 } as const satisfies Record<string, Param>;
