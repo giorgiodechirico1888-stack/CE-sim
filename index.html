@@ -10,6 +10,22 @@
       .error { color: #b91c1c; }
       table { border-collapse: collapse; }
       th, td { border-bottom: 1px solid #ddd; padding: .25rem .75rem; text-align: left; }
+      body:has(#ventilator) { max-width: 80rem; }
+      .vent-layout { display: grid; grid-template-columns: minmax(18rem, 24rem) 1fr; gap: 1.5rem; align-items: start; }
+      @media (max-width: 60rem) { .vent-layout { grid-template-columns: 1fr; } }
+      .vent-field { display: flex; justify-content: space-between; gap: .5rem; margin: .2rem 0; }
+      .vent-field[hidden] { display: none; }
+      .vent-field input { width: 6rem; }
+      .vent-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: 1rem; }
+      #vent-waves { width: 100%; max-width: 720px; border: 1px solid #ddd; background: #fff; }
+      .vent-numerics { display: grid; grid-template-columns: auto auto; gap: .1rem 1rem; }
+      .vent-numerics dd { margin: 0; font-variant-numeric: tabular-nums; }
+      .vent-alarms li.alarm-high { color: #b91c1c; font-weight: bold; }
+      .vent-alarms li.alarm-medium { color: #b45309; }
+      .vent-field small { display: block; font-size: .7rem; }
+      .spec-ok { color: #047857; }
+      .spec-todo { color: #92400e; }
+      .note { font-size: .875rem; color: #555; }
     </style>
   </head>
   <body>
