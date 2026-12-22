@@ -8,7 +8,7 @@
 | MR-001 | src/core/patient/physiology.ts | MAP に下限がなく、極端な平均気道内圧・auto-PEEP で MAP/DBP が負になった（vent-sim B-08） | 教員判断 2026-12-07 | MAP 目標値を下限 40 mmHg でクリップ（PHYSIOLOGY.mapFloorMmHg, unverified_placeholder。重度ショック相当、心停止は表さない）。下限値そのものは要専門家確認 | changed |
 | MR-002 | src/core/patient/params.ts | シャント率の PEEP 依存式（s0・smin・指数尺度 5 cmH2O・PEEP<5 の傾き 0.03/0.008） | vent-sim コメント "rough teaching approximation" | 教科書・文献との整合 | open |
 | MR-003 | src/core/patient/presets.ts | 正常肺の気道抵抗 8 cmH2O/L/s（教科書 図7-26 は 4.4） | 気管挿管下の正常値の記載: 6〜12（『人工呼吸に活かす呼吸生理がわかる好きになる』PDF p.187）、10 未満（『ヘスとカクマレックの THE 人工呼吸ブック 第2版』PDF p.337）、約 5（『人工呼吸器グラフィックス』PDF p.44）。非挿管では 1〜2 | 挿管患者の値として 8 は資料の範囲内。値は変更なし | confirmed |
-| MR-004 | src/core/patient/params.ts | 応答時定数 PaCO2 60 s・PaO2 25 s・循環 10 s、無呼吸時 PaCO2 上昇 0.1 mmHg/s（6 mmHg/min） | vent-sim relax()。資料では無呼吸時の上昇は約 3 mmHg/min（『The ICU Book』PDF p.676）、20〜30 分で 100 Torr 超（『呼吸管理に活かす呼吸生理 改訂版』PDF p.43） | 上昇速度が資料の約 2 倍。3 mmHg/min に下げるか。時定数は資料未確認 | open |
+| MR-004 | src/core/patient/params.ts | 応答時定数 PaCO2 60 s・PaO2 25 s・循環 10 s（無呼吸時 PaCO2 上昇は解決済み） | 時定数は vent-sim relax()。無呼吸時の上昇は約 3 mmHg/min（『The ICU Book』PDF p.676）、20〜30 分で 100 Torr 超（『呼吸管理に活かす呼吸生理 改訂版』PDF p.43） | 上昇速度は教員判断 2026-12-23 で 6→3 mmHg/min に変更済み。時定数の生理学的な妥当性は資料未確認 | open |
 | MR-005 | src/core/patient/params.ts | MAP・HR の経験式（基準 93/78、各係数） | vent-sim targets() | 教育用近似として許容か | open |
 | MR-006 | src/core/patient/params.ts | 脈圧 40 mmHg 固定で SBP/DBP を MAP から配分（CE-sim 追加） | atlan-sim circulation.ts の配分比 | 固定脈圧でよいか | open |
 | MR-007 | src/core/patient/presets.ts | 体重 60 kg 固定、腎性代償なし（HCO3 24 固定） | vent-sim の前提 | MVP のシナリオ範囲で問題ないか | open |

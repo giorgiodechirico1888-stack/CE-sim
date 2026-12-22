@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { createPatient, PATIENT_PRESETS } from '../../src/core/patient/presets';
 import { saturation, settlePhysiology, shuntFraction, stepPhysiology, type PhysiologyInputs } from '../../src/core/patient/physiology';
 import { PHYSIOLOGY } from '../../src/core/patient/params';
@@ -41,6 +41,12 @@ function compare(c: Case, segments: { n: number; dtS: number; apnea?: boolean; P
 }
 
 describe('vent-sim 参照実装との一致（golden）', () => {
+  // 無呼吸時の PaCO2 上昇速度は教員判断で vent-sim の 0.1 から変えた（MR-004）。
+  // 無呼吸を含むケースは係数を移植元の値に戻し、式が今も参照と一致することを確認する
+  const rise = PHYSIOLOGY.apneaPaco2RiseMmHgPerS, adopted = rise.value;
+  const useVentSimRise = () => { rise.value = 0.1; };
+  afterEach(() => { rise.value = adopted; });
+
   const cases: Case[] = [
     { type: 'normal', PEEP: 5, FiO2: 50, VA: 5, Pmean: 8, autoPEEP: 0 },
     { type: 'normal', PEEP: 0, FiO2: 21, VA: 2, Pmean: 4, autoPEEP: 0 },
@@ -60,7 +66,17 @@ describe('vent-sim 参照実装との一致（golden）', () => {
     expect(after.gasExchange.spo2Pct).toBeGreaterThan(before.gasExchange.spo2Pct);
   });
 
-  it('無呼吸の開始: PaCO2 が 0.1 mmHg/s で上がり、参照と一致する', () => {
+  it('MR-004: 無呼吸 6 分で PaCO2 が 18 mmHg（3 mmHg/min）上がる', () => {
+    let p = createPatient('adult-normal');
+    const before = p.gasExchange.paco2MmHg;
+    for (let i = 0; i < 360; i++) {
+      p = stepPhysiology(p, { alveolarVentilationLpm: 5, fio2: 1, peepCmH2O: 5, meanAirwayPressureCmH2O: 8, autoPeepCmH2O: 0, apnea: true }, 1);
+    }
+    expect(p.gasExchange.paco2MmHg - before).toBeCloseTo(18, 6);
+  });
+
+  it('無呼吸の開始: 移植元の係数（0.1 mmHg/s）なら参照と一致する', () => {
+    useVentSimRise();
     const c: Case = { type: 'normal', PEEP: 5, FiO2: 50, VA: 5, Pmean: 8, autoPEEP: 0 };
     compare(c, [{ n: 600, dtS: 0.1 }, { n: 600, dtS: 0.1, apnea: true }]);
   });
@@ -86,6 +102,7 @@ describe('vent-sim 参照実装との一致（golden）', () => {
   });
 
   it('換気再開後の PaCO2 上昇抑制（holdPaco2Rise）は参照の offEnd 判定と一致', () => {
+    useVentSimRise();
     const c: Case = { type: 'normal', PEEP: 5, FiO2: 50, VA: 1, Pmean: 8, autoPEEP: 0 };
     const ref = makeVentSimGas(c);
     let p = createPatient('adult-normal');
