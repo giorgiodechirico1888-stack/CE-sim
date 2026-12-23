@@ -14,7 +14,12 @@ const adultBase = (): PatientState => ({
     airwaySource: 'ventilator',
     complianceMlPerCmH2O: 50,
     resistanceCmH2OPerLps: 8,
+    resistanceExpCmH2OPerLps: 8,
     deadSpaceMl: 150,
+    // vent-sim deadFrac() の患者タイプ別基礎値と endInsp() の cslope
+    alveolarDeadSpaceFraction: 0.04,
+    capnoPhase3Slope: 0.04,
+    obstructiveAirway: false,
     shuntBaseFraction: 0.05,
     shuntMinFraction: 0.04,
     shuntRecruitable: false,
@@ -42,9 +47,43 @@ export const PATIENT_PRESETS: Record<string, () => PatientState> = {
       ...p.respiratory,
       complianceMlPerCmH2O: 25,
       resistanceCmH2OPerLps: 10,
+      resistanceExpCmH2OPerLps: 10,
       shuntBaseFraction: 0.35,
       shuntMinFraction: 0.1,
       shuntRecruitable: true,
+      alveolarDeadSpaceFraction: 0.08,
+      capnoPhase3Slope: 0.08,
+    };
+    return p;
+  },
+  'adult-copd': () => {
+    const p = adultBase();
+    p.respiratory = {
+      ...p.respiratory,
+      complianceMlPerCmH2O: 70,
+      resistanceCmH2OPerLps: 15,
+      resistanceExpCmH2OPerLps: 25,
+      expFlowLimitVolumeL: 0.55,
+      shuntBaseFraction: 0.1,
+      shuntMinFraction: 0.08,
+      alveolarDeadSpaceFraction: 0.14,
+      capnoPhase3Slope: 0.28,
+      obstructiveAirway: true,
+    };
+    return p;
+  },
+  'adult-asthma': () => {
+    const p = adultBase();
+    p.respiratory = {
+      ...p.respiratory,
+      complianceMlPerCmH2O: 50,
+      resistanceCmH2OPerLps: 30,
+      resistanceExpCmH2OPerLps: 35,
+      shuntBaseFraction: 0.1,
+      shuntMinFraction: 0.08,
+      alveolarDeadSpaceFraction: 0.12,
+      capnoPhase3Slope: 0.32,
+      obstructiveAirway: true,
     };
     return p;
   },

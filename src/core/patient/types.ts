@@ -29,6 +29,11 @@ export interface PatientState {
     shuntBaseFraction?: number;
     shuntMinFraction?: number;
     shuntRecruitable?: boolean;
+    resistanceExpCmH2OPerLps?: number;
+    expFlowLimitVolumeL?: number;
+    obstructiveAirway?: boolean;
+    alveolarDeadSpaceFraction?: number;
+    capnoPhase3Slope?: number;
   };
   gasExchange: {
     fio2: number;

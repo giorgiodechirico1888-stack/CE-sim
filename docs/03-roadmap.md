@@ -6,7 +6,7 @@
 |---|---|---|---|
 | **0 環境** | 開発フォルダを同期外へ移動、ライセンス決定、Vite+TS+Vitest+ESLint+Playwright 雛形（atlan-sim の設定を流用）、`validate:data`（ajv）、CI（lint→typecheck→test→build→e2e、skip=失敗） | 空のポータルが起動し CI が緑 | integrator / qa |
 | **1 Core** | `PatientState` 型（スキーマから）、患者プリセット、PRNG・固定ステップ clock、EventBus、レジストリ読込＋書き込み権検証、physiology step（atlan-sim の gas exchange/circulation を基に vent-sim の `targets/shunt/relax` を統合） | 決定論テスト・境界値テスト・レジストリ検証テストが PASS | integrator / medical / qa |
-| **2 人工呼吸器** | vent-sim から golden トレース採取（`instrumentedCopy` 利用）→ `step/lung/pmus/startBreath/capno/computeAlarms` を純関数へ移植（まず VCV/PCV/PSV、残り 4 モードは後続）、`DEF` から設定 UI、Canvas 波形 | golden 一致・アラーム/インターロックテスト PASS、工学レビュー所見を記録 | integrator / device / qa |
+| **2 人工呼吸器**（2a エンジン・結合は PR 済み、2b UI は次） | vent-sim から golden トレース採取（`instrumentedCopy` 利用）→ `step/lung/pmus/startBreath/capno/computeAlarms` を純関数へ移植（まず VCV/PCV/PSV、残り 4 モードは後続）、`DEF` から設定 UI、Canvas 波形 | golden 一致・アラーム/インターロックテスト PASS、工学レビュー所見を記録 | integrator / device / qa |
 | **3 モニタ** | PatientMonitor-sim の `Generator`（ECG・SpO2・CO2・ABP）と `evaluateAlarms`/`alarm-manager` を移植、`Math.random`/`performance.now` を注入化、生理状態と閾値設定を分離、BroadcastChannel ブリッジ v1（旧 vent-sim/monitor 窓と互換） | 結合テスト: 換気停止→APNEA・EtCO2 低下、PEEP↑→SpO2 改善がモニタに反映 | integrator / medical / device / qa |
 | **4 学習層** | ScenarioRunner（timeline・checklist 採点）、LogStore（IndexedDB）、匿名 ID、結果開示前の自己評価・振り返り、リプレイ（IP-sim 方式）、JSON/CSV エクスポート | E2E: シナリオ完走→ログ保存→再読込で復元、ログに個人情報なし | integrator / qa |
 | **5 AI 層** | `FeedbackProvider` interface、NullProvider（ルール文）、OllamaProvider（未起動時は自動で Null に退避）、プロンプトテンプレート（問いかけ型・数値を断定しない） | Ollama 無しでも全機能動作、AI 出力に「AI 生成」ラベル、AI→core import が lint で禁止 | integrator / qa |

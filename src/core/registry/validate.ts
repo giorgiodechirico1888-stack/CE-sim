@@ -21,7 +21,10 @@ export interface DeviceManifest {
 }
 export interface DeviceRegistryEntry { id: string; manifest: string; enabled: boolean; order: number }
 export interface ScenarioRegistryEntry { id: string; file: string; requires: string[]; status: string }
-export interface Scenario { id: string; status: string; initialPatient: string; requires: { devices: string[] } }
+export interface Scenario {
+  id: string; status: string; initialPatient: string; requires: { devices: string[] };
+  timeline: { action: string; target?: string; value?: unknown }[];
+}
 
 const fmt = (errs: ErrorObject[] | null | undefined) =>
   (errs ?? []).map((e) => `${e.instancePath || '/'} ${e.message ?? ''}`);
@@ -79,7 +82,19 @@ export function validateRegistries(input: {
     const sc = f;
     if (sc.id !== s.id) errors.push(`scenario ${s.id}: ファイルの id が ${sc.id}`);
     if (sc.status !== s.status) errors.push(`scenario ${s.id}: status が registry と不一致`);
-    if (!(sc.initialPatient in PATIENT_PRESETS)) errors.push(`scenario ${s.id}: 患者プリセット ${sc.initialPatient} が無い`);
+    const preset = PATIENT_PRESETS[sc.initialPatient];
+    if (!preset) errors.push(`scenario ${s.id}: 患者プリセット ${sc.initialPatient} が無い`);
+    else {
+      // patient.set/ramp はプリセットにある入力項目だけを対象にできる（生理モデルが毎ステップ計算する値は上書きしても効かない）
+      const p: unknown = preset();
+      for (const ev of sc.timeline) {
+        if ((ev.action !== 'patient.set' && ev.action !== 'patient.ramp') || !ev.target) continue;
+        const cur = ev.target.split('.').reduce<unknown>((o, k) => (o && typeof o === 'object' ? (o as Record<string, unknown>)[k] : undefined), p);
+        if (cur === undefined) errors.push(`scenario ${s.id}: timeline の ${ev.target} は患者プリセットの入力項目に無い`);
+        else if (typeof cur !== typeof ev.value) errors.push(`scenario ${s.id}: timeline の ${ev.target} の値の型が ${typeof cur} でない`);
+        else if (ev.action === 'patient.ramp' && typeof cur !== 'number') errors.push(`scenario ${s.id}: ${ev.target} は数値でないので ramp できない`);
+      }
+    }
     for (const dev of sc.requires.devices) {
       if (!enabled.has(dev)) errors.push(`scenario ${s.id}: 機器 ${dev} が未登録または無効`);
     }

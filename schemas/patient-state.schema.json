@@ -39,7 +39,12 @@
         "shuntFraction": { "$ref": "#/$defs/tracked" },
         "shuntBaseFraction": { "type": "number", "minimum": 0, "maximum": 1, "description": "PEEP 5 cmH2O でのシャント率（vent-sim PT.s0）" },
         "shuntMinFraction": { "type": "number", "minimum": 0, "maximum": 1, "description": "十分な PEEP で到達するシャント率の下限（vent-sim PT.smin）" },
-        "shuntRecruitable": { "type": "boolean", "description": "PEEP 5 未満で虚脱しやすい肺か（vent-sim の傾き 0.03 / 0.008 の切替）" }
+        "shuntRecruitable": { "type": "boolean", "description": "PEEP 5 未満で虚脱しやすい肺か（vent-sim の傾き 0.03 / 0.008 の切替）" },
+        "resistanceExpCmH2OPerLps": { "type": "number", "minimum": 0, "description": "呼気側の気道抵抗（vent-sim PT.Re）。省略時は吸気側と同じ" },
+        "expFlowLimitVolumeL": { "type": "number", "exclusiveMinimum": 0, "description": "呼気流量制限が始まる肺気量（vent-sim PT.efl、COPD）" },
+        "obstructiveAirway": { "type": "boolean", "description": "閉塞性（COPD・喘息）：カプノグラム第 II 相が緩やか" },
+        "alveolarDeadSpaceFraction": { "type": "number", "minimum": 0, "maximum": 1, "description": "肺胞死腔率の基礎値（vent-sim deadFrac の患者タイプ分）" },
+        "capnoPhase3Slope": { "type": "number", "minimum": 0, "maximum": 1, "description": "カプノグラム第 III 相の傾き（vent-sim cslope）" }
       }
     },
     "gasExchange": {

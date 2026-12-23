@@ -35,7 +35,8 @@ export const PHYSIOLOGY = {
   // ---- 酸塩基 ----
   pkaBicarbonate: p(6.1, '-', 'edu_model', 'Henderson–Hasselbalch（VS phOf()）。教科書の頁が付くまで edu_model'),
   co2SolubilityMMolPerMmHg: p(0.03, 'mmol/L/mmHg', 'edu_model', 'Henderson–Hasselbalch（VS phOf()）。教科書の頁が付くまで edu_model'),
-  // ---- 循環（教育用の経験式。MAP に下限がない: vent-sim B-08） ----
+  // ---- 循環（教育用の経験式。vent-sim B-08 の MAP 下限なしは MR-001 で下限を追加） ----
+  mapFloorMmHg: p(40, 'mmHg', 'unverified_placeholder', 'CE-sim 追加（MR-001, 教員判断 2026-12-07）: MAP 目標値の下限。重度ショック相当で心停止は表さない。要専門家確認'),
   baselineMapMmHg: p(93, 'mmHg', 'unverified_placeholder', 'targets() の MAP 基準値（VS targets()）'),
   mapPmeanThresholdCmH2O: p(10, 'cmH2O', 'unverified_placeholder', 'VS targets()'),
   mapPerPmeanMmHgPerCmH2O: p(1.6, 'mmHg/cmH2O', 'unverified_placeholder', 'VS targets()'),
@@ -56,5 +57,7 @@ export const PHYSIOLOGY = {
   tauPao2S: p(25, 's', 'unverified_placeholder', 'relax() k(25)（VS relax()）'),
   tauCirculationS: p(10, 's', 'unverified_placeholder', 'relax() k(10)（VS relax()）'),
   settleIterations: p(60, '回', 'edu_model', '開始時の定常化の反復回数（VS settleGas()）'),
+  apneaVo2MlPerMin: p(250, 'mL/min', 'edu_model', 'CE-sim 追加（MR-009）: 無呼吸中の FRC の O2 消費に使う酸素消費量（成人の代表値）'),
+  apneaFrcMl: p(2400, 'mL', 'unverified_placeholder', 'CE-sim 追加（MR-009）: 無呼吸中の O2 貯蔵とする FRC（成人の代表値。病態・体格で変わる。要専門家確認）'),
   apneaPaco2RiseMmHgPerS: p(0.1, 'mmHg/s', 'unverified_placeholder', '無呼吸時 約 6 mmHg/min（VS relax()）'),
 } as const satisfies Record<string, Param>;

@@ -1,0 +1,114 @@
+import type { Alarm, DeviceEffects, DeviceEvent, DeviceModule } from './device';
+import { TICK_MS } from './clock/clock';
+import { settlePhysiology, stepPhysiology, type PhysiologyInputs } from './patient/physiology';
+import type { PatientState } from './patient/types';
+
+/**
+ * 複数機器と共通患者モデルを 1 ティックずつ進めるオーケストレータ（architecture §3 の順序）。
+ *   1. 各機器 step（registry の order 順） 2. effects を合成 3. 生理モデル step 4. 測定値の書き込み 5. アラーム差分をイベント化
+ * 状態は不変として扱い、tick は新しい Simulation を返す。
+ */
+export interface DeviceSlot {
+  // 機器ごとに State/Settings の型が違うので、スロットでは型を消して持つ
+  // shortcut: unknown で保持。機器が増えて型安全が要るようになったら判別共用体にする
+  module: DeviceModule<unknown, unknown>;
+  state: unknown;
+  settings: unknown;
+  alarms: Alarm[];
+}
+
+export interface Simulation {
+  tMs: number;
+  patient: PatientState;
+  devices: DeviceSlot[];
+}
+
+function checkSettings<T>(module: DeviceModule<unknown, T>, settings: T) {
+  const errors = module.validate?.(settings) ?? [];
+  if (errors.length) throw new Error(`${module.id} の設定が不正: ${errors.join('; ')}`);
+}
+
+export function attach<S, T>(module: DeviceModule<S, T>, patient: PatientState, settings: T): DeviceSlot {
+  checkSettings(module as DeviceModule<unknown, T>, settings);
+  return { module: module as DeviceModule<unknown, unknown>, state: module.init(patient, settings), settings, alarms: [] };
+}
+
+/** 気道を担当する機器の生理入力（1 台のみ: exclusiveGroup airway） */
+function physiologyInputs(effects: DeviceEffects[]): PhysiologyInputs {
+  const p = effects.map((e) => e.physiology).filter((x) => x !== undefined);
+  if (p.length !== 1) throw new Error(`気道を担当する機器はちょうど 1 台必要（現在 ${p.length} 台）`);
+  const i = p[0] as Partial<PhysiologyInputs>;
+  const need = ['alveolarVentilationLpm', 'fio2', 'peepCmH2O', 'meanAirwayPressureCmH2O', 'autoPeepCmH2O', 'apnea'] as const;
+  for (const k of need) if (i[k] === undefined) throw new Error(`生理入力 ${k} が無い`);
+  for (const [k, v] of Object.entries(i)) if (typeof v === 'number' && !Number.isFinite(v)) throw new Error(`生理入力 ${k} が有限でない: ${v}`);
+  const fio2 = i.fio2 ?? NaN;
+  if (!(fio2 >= 0.21 && fio2 <= 1)) throw new Error(`FiO2 が範囲外: ${fio2}`);
+  return i as PhysiologyInputs;
+}
+
+function writeMeasurements(patient: PatientState, effects: DeviceEffects[]): PatientState {
+  let p = patient;
+  for (const e of effects) {
+    if (!e.patient) continue;
+    p = {
+      ...p,
+      respiratory: { ...p.respiratory, ...e.patient.respiratory },
+      gasExchange: { ...p.gasExchange, ...e.patient.gasExchange },
+    };
+  }
+  return p;
+}
+
+function diffAlarms(id: string, before: Alarm[], after: Alarm[]): DeviceEvent[] {
+  const had = new Set(before.map((a) => a.code)), has = new Set(after.map((a) => a.code));
+  return [
+    ...after.filter((a) => !had.has(a.code)).map((a) => ({ type: 'device.alarm.raise' as const, payload: { device: id, ...a } })),
+    ...before.filter((a) => !has.has(a.code)).map((a) => ({ type: 'device.alarm.clear' as const, payload: { device: id, code: a.code } })),
+  ];
+}
+
+export function tick(sim: Simulation, dtMs = TICK_MS): { sim: Simulation; events: DeviceEvent[] } {
+  const devices = sim.devices.map((d) => ({ ...d, state: d.module.step(sim.patient, d.state, d.settings, dtMs) }));
+  const effects = devices.map((d) => d.module.effects(sim.patient, d.state, d.settings));
+  let patient = stepPhysiology(sim.patient, physiologyInputs(effects), dtMs / 1000);
+  patient = writeMeasurements(patient, effects);
+  const events: DeviceEvent[] = [];
+  const withAlarms = devices.map((d) => {
+    const alarms = d.module.alarms(patient, d.state, d.settings);
+    events.push(...diffAlarms(d.module.id, d.alarms, alarms));
+    return { ...d, alarms };
+  });
+  return { sim: { tMs: sim.tMs + dtMs, patient, devices: withAlarms }, events };
+}
+
+/**
+ * シナリオ開始の準備（vent-sim applyCase(): 機器だけ 12 秒走らせて波形を満たし、生理を定常化）。
+ * 準備中は時刻を進めない（tMs=0 から始まる）。
+ */
+export function prepare(patient: PatientState, devices: DeviceSlot[], warmupMs = 12_000): Simulation {
+  let ds = devices;
+  for (let t = 0; t < warmupMs; t += TICK_MS) ds = ds.map((d) => ({ ...d, state: d.module.step(patient, d.state, d.settings, TICK_MS) }));
+  const effects = ds.map((d) => d.module.effects(patient, d.state, d.settings));
+  const settled = writeMeasurements(settlePhysiology(patient, physiologyInputs(effects)), effects);
+  // alarms は空のまま返し、開始時点で出ているアラームも最初の tick で raise イベントにする
+  return { tMs: 0, patient: settled, devices: ds.map((d) => ({ ...d, alarms: [] })) };
+}
+
+/** 機器の設定を変える（新しい Simulation を返す）。範囲外の設定は例外（信頼境界） */
+export function setDeviceSettings<T>(sim: Simulation, id: string, change: (s: T) => T): Simulation {
+  return {
+    ...sim,
+    devices: sim.devices.map((d) => {
+      if (d.module.id !== id) return d;
+      const next = change(d.settings as T);
+      checkSettings(d.module as DeviceModule<unknown, T>, next);
+      const state = d.module.onSettingsChange ? d.module.onSettingsChange(d.state, d.settings, next) : d.state;
+      return { ...d, settings: next, state };
+    }),
+  };
+}
+
+/** 機器の内部状態を変える（回路開放などのトラブル注入用） */
+export function setDeviceState<S>(sim: Simulation, id: string, change: (s: S) => S): Simulation {
+  return { ...sim, devices: sim.devices.map((d) => (d.module.id === id ? { ...d, state: change(d.state as S) } : d)) };
+}
