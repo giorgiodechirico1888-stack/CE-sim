@@ -120,7 +120,8 @@ export function stepMonitor(patient: PatientState, s: MonitorState, dtS: number)
 
 export interface MonitorNumerics {
   hrBpm: number | null; pauseS: number; spo2Pct: number; abpSys: number; abpDia: number; abpMean: number;
-  rrPerMin: number | null; apneaS: number; etco2MmHg: number; tempC: number | null;
+  /** breathSeen: 呼吸を 1 回以上検出している（呼吸数が決まる前も含む） */
+  rrPerMin: number | null; breathSeen: boolean; apneaS: number; etco2MmHg: number; tempC: number | null;
 }
 
 /** 表示する数値。PM numerics()・measuredHR() */
@@ -143,7 +144,7 @@ export function monitorNumerics(s: MonitorState): MonitorNumerics {
     hrBpm: hr, pauseS: last === undefined ? 0 : Math.max(s.t - last, prev === undefined ? 0 : last - prev),
     spo2Pct: Math.round(Math.min(100, s.smooth.spo2)),
     abpSys: Math.round(sys), abpDia: Math.round(dia), abpMean: Math.round(dia + (sys - dia) / 3),
-    rrPerMin: rr, apneaS, etco2MmHg: Math.round(s.smooth.etco2), tempC: s.tempC,
+    rrPerMin: rr, breathSeen: s.breaths.length > 0, apneaS, etco2MmHg: Math.round(s.smooth.etco2), tempC: s.tempC,
   };
 }
 
@@ -168,13 +169,12 @@ export function monitorAlarms(n: MonitorNumerics, set: MonitorSettings): Alarm[]
   else check('spo2', 'SPO2', n.spo2Pct, 'SpO2 下限', 'SpO2 上限');
   check('abpSys', 'ABP_SYS', n.abpSys, '収縮期血圧 下限', '収縮期血圧 上限');
   const breathing = n.rrPerMin !== null && n.rrPerMin > 0;
-  if (n.apneaS >= K.apneaAlarmS.value) add('APNEA', 'high', '無呼吸');
+  const apnea = n.apneaS >= K.apneaAlarmS.value;
+  if (apnea) add('APNEA', 'high', '無呼吸');
   else if (breathing) check('rr', 'RR', n.rrPerMin, '呼吸数 下限', '呼吸数 上限');
-  if (breathing) {
-    // 呼吸はあるのに呼気 CO2 が出ない（回路外れ・食道挿管など）
-    if (n.etco2MmHg < K.etco2AbsentMmHg.value) add('CO2_ABSENT', 'high', 'CO2 検出なし');
-    else check('etco2', 'ETCO2', n.etco2MmHg, 'EtCO2 下限', 'EtCO2 上限');
-  }
+  // 呼気 CO2 が出ない（回路外れ・食道挿管など）。無呼吸の間も、再接続の後も、CO2 が戻るまで残す（移植元は消える。教員判断 2026-12-23）
+  if ((n.breathSeen || apnea) && n.etco2MmHg < K.etco2AbsentMmHg.value) add('CO2_ABSENT', 'high', 'CO2 検出なし');
+  else if (breathing) check('etco2', 'ETCO2', n.etco2MmHg, 'EtCO2 下限', 'EtCO2 上限');
   check('temp', 'TEMP', n.tempC, '体温 下限', '体温 上限');
   return out.sort((a, b) => PRIORITY[a.priority] - PRIORITY[b.priority]);
 }

@@ -180,7 +180,7 @@ test('モニタ: 人工呼吸器と同じ患者を表示し、回路開放でア
 
   await page.getByRole('button', { name: '回路を開放' }).click();
   await advance(page, 22_000);
-  await expect(alarms.locator('li.alarm-high')).toHaveText('無呼吸');
+  await expect(alarms.locator('li.alarm-high')).toHaveText(['無呼吸', 'CO2 検出なし']);
   await expect(value('呼吸数')).toHaveText('0 /min');
   await page.getByRole('button', { name: '回路を接続' }).click();
   await advance(page, 30_000);
@@ -512,9 +512,9 @@ test('操作感: 設定を選び、ダイヤルで変え、確定して初めて
   await expect(page.locator('.scene-state')).toHaveText('回路が外れています。換気されていません。');
   await expect(page.locator('#scene-ventilator')).toHaveAttribute('data-alarm', 'high');
   await advance(page, 10_000);
-  await expect(page.locator('#mon-numerics .in-alarm-high dt')).toHaveText(['呼吸数']);
+  await expect(page.locator('#mon-numerics .in-alarm-high dt')).toHaveText(['呼吸数', 'EtCO2']);
   await page.getByRole('button', { name: 'モニタのアラームを確認' }).click();
   await page.clock.runFor(100);
-  await expect(page.locator('#mon-numerics .in-alarm-high')).toHaveClass(/acked/);
+  await expect(page.locator('#mon-numerics .in-alarm-high')).toHaveClass([/acked/, /acked/]);
   await expect(now).toContainText('無呼吸（確認済み）');
 });
