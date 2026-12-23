@@ -10,7 +10,7 @@
 | **3 モニタ**（3a 洞調律のエンジン・アラーム・結合はマージ済み。3b 画面もマージ済み。3c 他の調律・アラームの発生遅延とラッチ・ブリッジは未着手） | PatientMonitor-sim の `Generator`（ECG・SpO2・CO2・ABP）と `evaluateAlarms`/`alarm-manager` を移植、`Math.random`/`performance.now` を注入化、生理状態と閾値設定を分離、BroadcastChannel ブリッジ v1（旧 vent-sim/monitor 窓と互換） | 結合テスト: 換気停止→APNEA・EtCO2 低下、PEEP↑→SpO2 改善がモニタに反映 | integrator / medical / device / qa |
 | **4 学習層**（4a timeline の再生はマージ済み。4b 採点・学習ログ・匿名 ID・振り返りはマージ済み。リプレイは未着手） | ScenarioRunner（timeline・checklist 採点）、LogStore（IndexedDB）、匿名 ID、結果開示前の自己評価・振り返り、リプレイ（IP-sim 方式）、JSON/CSV エクスポート | E2E: シナリオ完走→ログ保存→再読込で復元、ログに個人情報なし | integrator / qa |
 | **5 AI 層**（振り返りの問いかけはマージ済み。次課題の提案と多職種対話は未着手） | `FeedbackProvider` interface、NullProvider（ルール文）、OllamaProvider（未起動時は自動で Null に退避）、プロンプトテンプレート（問いかけ型・数値を断定しない） | Ollama 無しでも全機能動作、AI 出力に「AI 生成」ラベル、AI→core import が lint で禁止 | integrator / qa |
-| **MVP 判定**（[手順書](mvp-trial-guide.md)と[確認事項](mvp-review-list.md)を用意。教員の試行待ち） | 医学・工学レビュー所見の整理、`docs/medical-review.md` 更新、教員によるシナリオ試行 | 教員の承認 | 人間 |
+| **MVP 判定**（[手順書](mvp-trial-guide.md)と[確認事項](mvp-review-list.md)。2026-12-23 に教員が承認。専門家の確認は継続） | 医学・工学レビュー所見の整理、`docs/medical-review.md` 更新、教員によるシナリオ試行 | 教員の承認 | 人間 |
 
 ## MVP 後（優先順の案）
 
