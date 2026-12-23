@@ -140,3 +140,59 @@ test('人工呼吸器: 空欄は未入力として拒否し、大きな換気量
   });
   expect(clipped).toBe(0);
 });
+
+test('モニタ: 人工呼吸器と同じ患者を表示し、回路開放でアラームが出て、再接続で消える', async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.clock.install();
+  await page.goto('/');
+  const alarms = page.locator('#mon-alarms');
+  const value = (label: string) => page.locator(`#mon-numerics dt:text-is("${label}") + dd`);
+  const wave = () => page.locator('#mon-waves').evaluate((c) => (c as HTMLCanvasElement).toDataURL());
+  await page.clock.runFor(20_000);
+  const before = await wave();
+  await page.clock.runFor(1_000);
+  expect(await wave()).not.toBe(before);
+  await expect(alarms).toHaveText('アラームなし');
+  await expect(value('呼吸数')).toHaveText('15 /min');
+  const spo2 = await page.locator('#vent-numerics dt:text-is("SpO2（患者）") + dd').innerText();
+  await expect(value('SpO2')).toHaveText(spo2);
+
+  await page.getByRole('button', { name: '回路を開放' }).click();
+  await page.clock.runFor(22_000);
+  await expect(alarms.locator('li.alarm-high')).toHaveText('無呼吸');
+  await expect(value('呼吸数')).toHaveText('0 /min');
+  await page.getByRole('button', { name: '回路を接続' }).click();
+  await page.clock.runFor(30_000);
+  await expect(alarms).toHaveText('アラームなし');
+  await expect(value('呼吸数')).toHaveText('15 /min');
+
+  // 患者を替えると、設定を保ったままモニタも同じ患者になる
+  await page.locator('#vent-preset').selectOption('adult-ards-moderate');
+  await page.clock.runFor(1_000);
+  await expect(value('SpO2')).toHaveText('90 %'); // 患者は 89.7%（PEEP 5・FiO2 50%）
+});
+
+test('モニタ: 上下限の変更でアラームが変わり、不正な値は拒否する', async ({ page }) => {
+  await page.goto('/');
+  await page.getByText('アラームの上下限').click();
+  const alarms = page.locator('#mon-alarms'), apply = page.getByRole('button', { name: 'アラーム設定を適用' });
+  const high = page.getByLabel('心拍数 [/min] 上限');
+  await high.fill('60');
+  await apply.click();
+  await expect(alarms).toHaveText('頻脈');
+  await high.fill('40'); // 下限 50 より低い
+  await apply.click();
+  await expect(page.getByRole('alert')).toHaveText('心拍数 [/min]: 下限 50 は上限 40 より小さくする');
+  await expect(alarms).toHaveText('頻脈'); // 前の設定のまま
+  await high.fill('');
+  await apply.click();
+  await expect(page.getByRole('alert')).toContainText('上下限が数値でない');
+  await high.fill('60');
+  const hrLimit = page.locator('#mon-numerics .mon-limit').first();
+  await expect(hrLimit).toHaveText('50–60'); // 適用済みの値だけを表示する
+  await page.getByLabel('心拍数 [/min] アラームを使う').uncheck();
+  await apply.click();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(alarms).toHaveText('アラームなし');
+  await expect(hrLimit).toHaveText('上下限アラーム停止中');
+});
