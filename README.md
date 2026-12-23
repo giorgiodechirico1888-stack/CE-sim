@@ -20,6 +20,8 @@ npm run lint && npm run typecheck && npm test   # 単体テスト（レジスト
 npm run test:e2e                                # Playwright（初回は npx playwright install chromium）
 ```
 
+教員による試行: [手順書](docs/mvp-trial-guide.md) / [確認事項の一覧](docs/mvp-review-list.md)
+
 設計: [docs/02-architecture.md](docs/02-architecture.md) / ロードマップ: [docs/03-roadmap.md](docs/03-roadmap.md) / 開発ルール: [CLAUDE.md](CLAUDE.md)
 
 ## ライセンス
