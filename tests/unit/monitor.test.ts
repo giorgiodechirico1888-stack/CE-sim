@@ -55,7 +55,7 @@ describe('PatientMonitor-sim との一致（golden）', () => {
       if (n.spo2 === null) continue; // 脈波検出不能は洞調律では起こらず未移植
       const mine: MonitorNumerics = {
         hrBpm: n.hr, pauseS: n.pause, spo2Pct: n.spo2, abpSys: n.abp, abpDia: 70, abpMean: 87,
-        rrPerMin: n.rr, apneaS: apneaSec, etco2MmHg: n.etco2, tempC: n.temp,
+        rrPerMin: n.rr, breathSeen: n.rr !== null && n.rr > 0, apneaS: apneaSec, etco2MmHg: n.etco2, tempC: n.temp,
       };
       expect(monitorAlarms(mine, SET).map((a) => [a.code, a.priority]).sort(), JSON.stringify({ n, apneaSec }))
         .toEqual(out.map(([id, level]) => [CODE[id], level]).sort());
@@ -113,6 +113,12 @@ describe('モニタ × 人工呼吸器 × 共通患者モデル', () => {
     const closed = run(circuit(opened.sim, false), 60);
     expect(closed.events.some((e) => e.type === 'device.alarm.clear' && e.payload.code === 'APNEA')).toBe(true);
     expect(monitorAlarms(monitorNumerics(mon(closed.sim)), SET)).toEqual([]);
+    // 再接続しても CO2 が戻るまで残し、消えた後に出直さない（教員判断 2026-12-23、26 番）
+    const co2Events = closed.events.filter((e) => e.payload.code === 'CO2_ABSENT'), clearedAt = co2Events[0]?.at ?? 0;
+    expect(co2Events.map((e) => e.type)).toEqual(['device.alarm.clear']);
+    const justBefore = run(circuit(opened.sim, false), clearedAt - 0.005).sim;
+    expect(monitorNumerics(mon(justBefore)).etco2MmHg).toBeLessThan(MON.etco2AbsentMmHg.value);
+    expect(monitorNumerics(mon(tick(justBefore).sim)).etco2MmHg).toBeGreaterThanOrEqual(MON.etco2AbsentMmHg.value);
     expect(monitorNumerics(mon(closed.sim)).rrPerMin).toBe(DEFAULT_SETTINGS.rrPerMin);
   });
 
@@ -186,7 +192,7 @@ describe('モニタの入口の検査と manifest', () => {
 
   it('エンジンが出すアラームはすべて manifest にあり、優先度も一致する', () => {
     const listed = new Map(manifest.alarms.map((a) => [a.code, a.priority]));
-    const base: MonitorNumerics = { hrBpm: 75, pauseS: 0, spo2Pct: 98, abpSys: 120, abpDia: 70, abpMean: 87, rrPerMin: 14, apneaS: 0, etco2MmHg: 38, tempC: 36.8 };
+    const base: MonitorNumerics = { hrBpm: 75, pauseS: 0, spo2Pct: 98, abpSys: 120, abpDia: 70, abpMean: 87, rrPerMin: 14, breathSeen: true, apneaS: 0, etco2MmHg: 38, tempC: 36.8 };
     const wide = { limits: { ...SET.limits, spo2: { low: 90, high: 97 } } };
     const cases: Partial<MonitorNumerics>[] = [
       { hrBpm: 0 }, { hrBpm: 20, pauseS: 3 }, { hrBpm: 200 }, { spo2Pct: 70 }, { spo2Pct: 88 }, {}, { abpSys: 50 }, { abpSys: 200 },
