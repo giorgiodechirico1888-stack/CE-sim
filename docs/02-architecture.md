@@ -107,10 +107,10 @@ for each tick (dt = 5 ms 固定, 機器内部はサブステップ可: vent 1 ms
 - **Assessment（決定論）**: シナリオ checklist の hit/miss/対象外をルールで算出（`core/scenario/checklist.ts`）。アラーム対応時間、確信度と正誤の較正は未実装。
 - **AI 層**（`ai/provider.ts`）:
   ```ts
-  interface FeedbackProvider { id: string; available(): Promise<boolean>;
-    feedback(input: FeedbackInput): Promise<FeedbackOutput> }   // input は匿名化済み要約のみ
+  interface FeedbackProvider { id: string; models(): Promise<string[]>;
+    ask(model: string, prompt: string, signal: AbortSignal): Promise<string[]> }   // prompt は画面で見せた全文と同じ文字列
   ```
-  - 実装: `NullProvider`（ルール文のみ・既定）、`OllamaProvider`（`http://localhost:11434` へ fetch、SDK 不要）。外部 API 用は将来アダプタ追加（キーはユーザが UI で入力し sessionStorage のみ、リポジトリ・設定ファイルに保存しない）。
+  - 実装: 既定は AI を使わない定型文（`learning/feedback.ts` の `ruleQuestions`）。学生が選んだときだけ `ai/ollama.ts`（`http://localhost:11434` へ fetch、SDK 不要。クラウドで動くモデルは選べない）。渡す文は `feedbackPrompt` が作る。返事は、問いかけの形で、渡した文に無い数値を含まないものだけを表示する。外部 API 用は将来アダプタ追加（キーはユーザが UI で入力し sessionStorage のみ、リポジトリ・設定ファイルに保存しない）。
   - AI の役割: 操作ログの解釈、問いかけ型メタ認知フィードバック、次課題提案、多職種対話のロールプレイ相手。**数値計算・採点の確定・医学的正誤判定はしない**。出力は常に「AI 生成」ラベル付きで保存。
 
 ## 7. 導入候補ツール（安全性確認後に導入）

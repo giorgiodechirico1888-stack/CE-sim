@@ -9,7 +9,7 @@
 | **2 人工呼吸器**（2a エンジン・結合は main にマージ済み、2b UI も main にマージ済み。E2E あり） | vent-sim から golden トレース採取（`instrumentedCopy` 利用）→ `step/lung/pmus/startBreath/capno/computeAlarms` を純関数へ移植（まず VCV/PCV/PSV、残り 4 モードは後続）、`DEF` から設定 UI、Canvas 波形 | golden 一致・アラーム/インターロックテスト PASS、工学レビュー所見を記録 | integrator / device / qa |
 | **3 モニタ**（3a 洞調律のエンジン・アラーム・結合はマージ済み。3b 画面もマージ済み。3c 他の調律・アラームの発生遅延とラッチ・ブリッジは未着手） | PatientMonitor-sim の `Generator`（ECG・SpO2・CO2・ABP）と `evaluateAlarms`/`alarm-manager` を移植、`Math.random`/`performance.now` を注入化、生理状態と閾値設定を分離、BroadcastChannel ブリッジ v1（旧 vent-sim/monitor 窓と互換） | 結合テスト: 換気停止→APNEA・EtCO2 低下、PEEP↑→SpO2 改善がモニタに反映 | integrator / medical / device / qa |
 | **4 学習層**（4a timeline の再生はマージ済み。4b 採点・学習ログ・匿名 ID・振り返りはマージ済み。リプレイは未着手） | ScenarioRunner（timeline・checklist 採点）、LogStore（IndexedDB）、匿名 ID、結果開示前の自己評価・振り返り、リプレイ（IP-sim 方式）、JSON/CSV エクスポート | E2E: シナリオ完走→ログ保存→再読込で復元、ログに個人情報なし | integrator / qa |
-| **5 AI 層**（AI に渡す情報と記録項目の確認待ち） | `FeedbackProvider` interface、NullProvider（ルール文）、OllamaProvider（未起動時は自動で Null に退避）、プロンプトテンプレート（問いかけ型・数値を断定しない） | Ollama 無しでも全機能動作、AI 出力に「AI 生成」ラベル、AI→core import が lint で禁止 | integrator / qa |
+| **5 AI 層**（振り返りの問いかけは PR 中。次課題の提案と多職種対話は未着手） | `FeedbackProvider` interface、NullProvider（ルール文）、OllamaProvider（未起動時は自動で Null に退避）、プロンプトテンプレート（問いかけ型・数値を断定しない） | Ollama 無しでも全機能動作、AI 出力に「AI 生成」ラベル、AI→core import が lint で禁止 | integrator / qa |
 | **MVP 判定** | 医学・工学レビュー所見の整理、`docs/medical-review.md` 更新、教員によるシナリオ試行 | 教員の承認 | 人間 |
 
 ## MVP 後（優先順の案）
