@@ -1,8 +1,14 @@
+import { createPatient } from '../core/patient/presets';
+import { attach, prepare } from '../core/simulation';
 import { loadRegistries } from '../core/registry/load';
 import { validateRegistries } from '../core/registry/validate';
+import monitor, { DEFAULT_MONITOR_SETTINGS } from '../devices/monitor/engine';
+import { mountMonitorPanel } from '../devices/monitor/ui/panel';
+import ventilator, { DEFAULT_SETTINGS } from '../devices/ventilator/engine';
 import { mountVentilatorPanel } from '../devices/ventilator/ui/panel';
+import { Session } from './session';
 
-// レジストリの内容と検証結果、人工呼吸器パネル（Phase 2b）を表示するシェル
+// レジストリの内容と検証結果、同じ患者につないだ人工呼吸器とモニタのパネルを表示するシェル
 const app = document.querySelector<HTMLElement>('#app');
 if (!app) throw new Error('#app が見つからない');
 const reg = loadRegistries();
@@ -37,7 +43,17 @@ if (errors.length) {
   app.prepend(ul);
 }
 
-const vent = document.createElement('section');
-vent.id = 'ventilator';
-app.append(vent);
-mountVentilatorPanel(vent);
+// shortcut: 接続する機器は固定。シナリオが機器を選ぶ段階（Phase 4）でレジストリから組み立てる
+const patient = createPatient('adult-normal');
+const session = new Session(prepare(patient, [
+  attach(ventilator, patient, DEFAULT_SETTINGS),
+  attach(monitor, patient, DEFAULT_MONITOR_SETTINGS),
+]));
+const mount = (id: string, panel: (root: HTMLElement, s: Session) => void) => {
+  const root = Object.assign(document.createElement('section'), { id });
+  app.append(root);
+  panel(root, session);
+};
+mount('monitor', mountMonitorPanel);
+mount('ventilator', mountVentilatorPanel);
+session.start();

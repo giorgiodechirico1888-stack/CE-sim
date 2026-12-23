@@ -17,7 +17,16 @@
       .vent-field[hidden] { display: none; }
       .vent-field input { width: 6rem; }
       .vent-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: 1rem; }
-      #vent-waves { width: 100%; max-width: 720px; border: 1px solid #ddd; background: #fff; }
+      .waves { width: 100%; max-width: 720px; border: 1px solid #ddd; background: #fff; }
+      #mon-waves { background: #111827; }
+      .mon-layout { display: grid; grid-template-columns: minmax(0, 720px) minmax(14rem, 1fr); gap: 1rem 1.5rem; align-items: start; }
+      @media (max-width: 60rem) { .mon-layout { grid-template-columns: 1fr; } }
+      .mon-tiles { margin: 0; padding: .75rem 1rem; background: #111827; display: grid; gap: .4rem; }
+      .mon-tiles dt { font-size: .8rem; }
+      .mon-tiles dd { margin: 0; font-variant-numeric: tabular-nums; }
+      .mon-tiles .mon-limit { font-size: .8rem; opacity: .85; }
+      .mon-value { font-size: 1.75rem; font-weight: bold; line-height: 1.2; }
+      .mon-limits input[type="number"] { width: 5rem; }
       .vent-numerics { display: grid; grid-template-columns: auto auto; gap: .1rem 1rem; }
       .vent-numerics dd { margin: 0; font-variant-numeric: tabular-nums; }
       .vent-alarms li.alarm-high { color: #b91c1c; font-weight: bold; }
