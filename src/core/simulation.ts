@@ -91,7 +91,7 @@ export function prepare(patient: PatientState, devices: DeviceSlot[], warmupMs =
   const effects = ds.map((d) => d.module.effects(patient, d.state, d.settings));
   const settled = writeMeasurements(settlePhysiology(patient, physiologyInputs(effects)), effects);
   // alarms は空のまま返し、開始時点で出ているアラームも最初の tick で raise イベントにする
-  return { tMs: 0, patient: settled, devices: ds.map((d) => ({ ...d, alarms: [] })) };
+  return { tMs: 0, patient: settled, devices: ds.map((d) => ({ ...d, state: d.module.settle?.(settled, d.state) ?? d.state, alarms: [] })) };
 }
 
 /** 機器の設定を変える（新しい Simulation を返す）。範囲外の設定は例外（信頼境界） */

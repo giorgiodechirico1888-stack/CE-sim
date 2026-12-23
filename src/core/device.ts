@@ -27,6 +27,8 @@ export interface DeviceModule<State, Settings> {
   validate?(settings: Settings): string[];
   /** 設定が変わったときの内部状態の更新（例: モード変更でタイマをリセット） */
   onSettingsChange?(state: State, prev: Settings, next: Settings): State;
+  /** 開始時の準備（prepare）で患者を定常化した後に、内部状態を患者へ揃える */
+  settle?(patient: PatientState, state: State): State;
   /** dtMs だけ進めた新しい状態を返す。引数は変更しない */
   step(patient: PatientState, state: State, settings: Settings, dtMs: number): State;
   effects(patient: PatientState, state: State, settings: Settings): DeviceEffects;
