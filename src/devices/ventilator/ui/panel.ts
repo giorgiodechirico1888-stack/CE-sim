@@ -1,8 +1,8 @@
 import { PATIENT_PRESETS } from '../../../core/patient/presets';
 import type { PatientState } from '../../../core/patient/types';
-import { setDeviceSettings, setDeviceState } from '../../../core/simulation';
+import { setDeviceState } from '../../../core/simulation';
 import type { Session } from '../../../portal/session';
-import { alarmList as makeAlarmList, drawAlarms, el, fmt, update, waveCanvas } from '../../../portal/widgets';
+import { ackButton, alarmList as makeAlarmList, drawAlarms, el, fmt, update, waveCanvas } from '../../../portal/widgets';
 import {
   minuteStats, releaseBackup, SETTING_RANGES,
   type Mode, type VentSettings, type VentState, type Wave,
@@ -131,7 +131,7 @@ export function mountVentilatorPanel(root: HTMLElement, session: Session): void 
     for (const [k, input] of inputs) if (!fieldRows.get(k)?.hidden) next[k] = input.valueAsNumber;
     try {
       const toPsv = next.mode === 'PSV' && vset().mode !== 'PSV';
-      session.sim = setDeviceSettings<VentSettings>(session.sim, 'ventilator', (s) => ({ ...s, ...next }));
+      session.changeSettings<VentSettings>('ventilator', (s) => ({ ...s, ...next }));
       // vent-sim setMode(): 自発呼吸が無いまま PSV にすると支える呼吸が無いので、自発呼吸を入れる
       if (toPsv && spont.spontaneousEffortCmH2O === 0) {
         setSpont({ spontaneousEffortCmH2O: EFFORT.psv, spontaneousRrPerMin: SPONT_RATE.psv });
@@ -187,7 +187,7 @@ export function mountVentilatorPanel(root: HTMLElement, session: Session): void 
         applyBtn, errorBox,
         el('div', { className: 'vent-actions' }, circuitBtn, holdBtn('吸気ホールド', 'holdI'), holdBtn('呼気ホールド', 'holdE'), backupBtn),
       ),
-      el('section', { className: 'vent-display' }, waves.canvas, el('h3', { textContent: 'アラーム' }), alarmList, el('h3', { textContent: '測定値' }), numerics),
+      el('section', { className: 'vent-display' }, waves.canvas, el('h3', { textContent: 'アラーム' }), alarmList, ackButton(session, 'ventilator', '人工呼吸器のアラームを確認'), el('h3', { textContent: '測定値' }), numerics),
     ),
     el('p', { className: 'note', textContent: '「出典確認」は設定範囲を製品資料で確認した項目、「要確認」は専門家の確認待ちです（詳しい出典は入力欄にカーソルを合わせると表示）。波形・測定値は教育用モデルの計算値で、未検証の係数を含みます。回路開放時の SpO2 と血圧の変化は、30 秒程度までの短い開放でも目安です。長い開放では SpO2 の低下を小さく見積もる可能性があり、再接続後の回復は実際より速く表示されることがあります。吸引の陰圧の影響は含みません。' }),
   );
@@ -209,7 +209,7 @@ export function mountVentilatorPanel(root: HTMLElement, session: Session): void 
       ['PaCO2（患者）', `${fmt(g.paco2MmHg)} mmHg`], ['血圧（患者）', `${fmt(c.sbpMmHg)}/${fmt(c.dbpMmHg)} mmHg`],
     ];
     update(numerics, items.join(), () => items.flatMap(([k, v]) => [el('dt', { textContent: k }), el('dd', { textContent: v })]));
-    drawAlarms(alarmList, session.slot('ventilator').alarms);
+    drawAlarms(alarmList, session, 'ventilator');
     circuitBtn.textContent = s.circuitOpen ? '回路を接続' : '回路を開放（開放式吸引）';
     backupBtn.disabled = !s.backup;
   };

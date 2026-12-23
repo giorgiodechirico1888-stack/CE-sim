@@ -1,5 +1,5 @@
 import { TICK_MS } from '../core/clock/clock';
-import type { Alarm } from '../core/device';
+import type { Session } from './session';
 
 /** 機器パネルで共通の表示部品 */
 export function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string, unknown> = {}, ...kids: (Node | string)[]): HTMLElementTagNameMap[K] {
@@ -20,12 +20,20 @@ export function update(box: HTMLElement, key: string, build: () => Node[]): void
 }
 
 const PRIORITY_ORDER = { high: 0, medium: 1, low: 2, info: 3 } as const;
-export function drawAlarms(list: HTMLElement, current: Alarm[]): void {
-  const alarms = [...current].sort((a, b) => PRIORITY_ORDER[a.priority] - PRIORITY_ORDER[b.priority]);
-  update(list, alarms.map((a) => a.code).join(), () => (alarms.length
-    ? alarms.map((a) => el('li', { className: `alarm-${a.priority}`, textContent: a.label }))
+export function drawAlarms(list: HTMLElement, session: Session, id: string): void {
+  const acked = (code: string) => session.acked.has(`${id}:${code}`);
+  const alarms = [...session.slot(id).alarms].sort((a, b) => PRIORITY_ORDER[a.priority] - PRIORITY_ORDER[b.priority]);
+  update(list, alarms.map((a) => a.code + String(acked(a.code))).join(), () => (alarms.length
+    ? alarms.map((a) => el('li', { className: `alarm-${a.priority}${acked(a.code) ? ' acked' : ''}`, textContent: a.label }))
     : [el('li', { textContent: 'アラームなし' })]));
 }
+
+/** アラームの確認（認知したことを示す）。表示と記録だけで、アラームは止めない */
+export const ackButton = (session: Session, id: string, label: string) => {
+  const b = el('button', { type: 'button', textContent: label });
+  b.addEventListener('click', () => { session.acknowledge(id); });
+  return b;
+};
 
 export const alarmList = (id: string) => {
   const list = el('ul', { className: 'vent-alarms', id });

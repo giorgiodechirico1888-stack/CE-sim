@@ -1,6 +1,5 @@
-import { setDeviceSettings } from '../../../core/simulation';
 import type { Session } from '../../../portal/session';
-import { alarmList, drawAlarms, el, fmt, update, waveCanvas } from '../../../portal/widgets';
+import { ackButton, alarmList, drawAlarms, el, fmt, update, waveCanvas } from '../../../portal/widgets';
 import { monitorNumerics, type LimitKey, type MonitorSettings, type MonitorState } from '../engine';
 
 /** 生体情報モニタの画面（Phase 3b）。共通患者の表示とアラーム上下限の設定だけを行う（計算はエンジン） */
@@ -37,7 +36,7 @@ export function mountMonitorPanel(root: HTMLElement, session: Session): void {
   apply.addEventListener('click', () => {
     const limits = Object.fromEntries(inputs.map((i) => [i.key, { low: i.low.valueAsNumber, high: i.high.valueAsNumber, on: i.on.checked }])) as MonitorSettings['limits'];
     try {
-      session.sim = setDeviceSettings<MonitorSettings>(session.sim, 'monitor', (s) => ({ ...s, limits }));
+      session.changeSettings<MonitorSettings>('monitor', (s) => ({ ...s, limits }));
       errors.replaceChildren();
       errors.removeAttribute('role');
     } catch (e) {
@@ -56,7 +55,7 @@ export function mountMonitorPanel(root: HTMLElement, session: Session): void {
     el('h2', { textContent: '生体情報モニタ' }),
     el('div', { className: 'mon-layout' },
       waves.canvas, tiles,
-      el('section', {}, el('h3', { textContent: 'モニタのアラーム' }), alarms),
+      el('section', {}, el('h3', { textContent: 'モニタのアラーム' }), alarms, ackButton(session, 'monitor', 'モニタのアラームを確認')),
       el('details', { className: 'mon-limits' },
         el('summary', { textContent: 'アラームの上下限' }),
         el('table', {}, head, ...rows), apply, errors,
@@ -100,7 +99,7 @@ export function mountMonitorPanel(root: HTMLElement, session: Session): void {
         ['rr', '呼吸数', fmt(n.rrPerMin), '/min', COLOR.plain], ['etco2', 'EtCO2', fmt(n.etco2MmHg), 'mmHg', COLOR.co2], ['temp', '体温', fmt(n.tempC, 1), '℃', COLOR.plain],
       ];
       update(tiles, items.join() + JSON.stringify(settings().limits), () => items.map((i) => tile(...i)));
-      drawAlarms(alarms, slot.alarms);
+      drawAlarms(alarms, session, 'monitor');
     },
   });
 }
