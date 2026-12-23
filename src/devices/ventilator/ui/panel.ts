@@ -1,5 +1,6 @@
 import { TICK_MS } from '../../../core/clock/clock';
 import { createPatient, PATIENT_PRESETS } from '../../../core/patient/presets';
+import type { PatientState } from '../../../core/patient/types';
 import { attach, prepare, setDeviceSettings, setDeviceState, tick, type Simulation } from '../../../core/simulation';
 import ventilator, {
   DEFAULT_SETTINGS, minuteStats, releaseBackup, SETTING_RANGES,
@@ -38,10 +39,15 @@ const ALARM_FIELDS: Field[] = [
   { key: 'fHiPerMin', label: '呼吸回数上限 [/min]', step: 1 },
   { key: 'apneaS', label: '無呼吸時間 [s]', step: 1 },
 ];
+// PSV ではバックアップ換気（PC）だけが使う設定
+const BACKUP_KEYS: NumKey[] = ['pinspCmH2O', 'tiS', 'rrPerMin'];
 const PRESET_LABELS: Record<string, string> = {
   'adult-normal': '成人・正常肺', 'adult-ards-moderate': '成人・中等症 ARDS', 'adult-copd': '成人・COPD', 'adult-asthma': '成人・喘息',
 };
 const WAVE_LABELS: Record<Wave, string> = { square: '矩形波', decel: '漸減波', accel: '漸増波', sine: '正弦波' };
+// 自発呼吸（患者側の条件）。vent-sim のスライダー sEff・sRate と、PSV 選択時の自動設定に合わせる
+const EFFORT = { min: 0, max: 15, psv: 6 };
+const SPONT_RATE = { min: 0, max: 35, psv: 18 };
 const PRIORITY_ORDER = { high: 0, medium: 1, low: 2, info: 3 } as const;
 const WINDOW_S = 10;
 const SAMPLES = (WINDOW_S * 1000) / TICK_MS;
@@ -54,14 +60,18 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string,
   return e;
 }
 
-function newSim(preset: string, settings: VentSettings): Simulation {
-  const patient = createPatient(preset);
+interface Spont { spontaneousEffortCmH2O: number; spontaneousRrPerMin: number }
+const withSpont = (p: PatientState, spont: Spont): PatientState => ({ ...p, respiratory: { ...p.respiratory, ...spont } });
+
+function newSim(preset: string, settings: VentSettings, spont: Spont): Simulation {
+  const patient = withSpont(createPatient(preset), spont);
   return prepare(patient, [attach(ventilator, patient, settings)]);
 }
 
 export function mountVentilatorPanel(root: HTMLElement): void {
   let preset = 'adult-normal';
-  let sim = newSim(preset, DEFAULT_SETTINGS);
+  let spont: Spont = { spontaneousEffortCmH2O: 0, spontaneousRrPerMin: 0 };
+  let sim = newSim(preset, DEFAULT_SETTINGS, spont);
   const vs = () => sim.devices[0]?.state as VentState;
   const vset = () => sim.devices[0]?.settings as VentSettings;
   // 波形のリングバッファ（Paw, 流量 L/min, 肺気量 mL）
@@ -76,8 +86,27 @@ export function mountVentilatorPanel(root: HTMLElement): void {
     el('label', { className: 'vent-field' }, el('span', { textContent: '送気の決め方' }), vcBySel),
     el('label', { className: 'vent-field' }, el('span', { textContent: '吸気流量波形' }), waveSel),
   ];
+  // 患者側の条件なので「設定を適用」を待たずに反映する
+  const spontRow = (id: string, label: string, r: { min: number; max: number }, key: keyof Spont) => {
+    const input = el('input', { type: 'number', id, min: String(r.min), max: String(r.max), step: '1', value: '0' });
+    input.setAttribute('aria-label', label);
+    input.addEventListener('change', () => {
+      const v = Number.isFinite(input.valueAsNumber) ? Math.min(r.max, Math.max(r.min, input.valueAsNumber)) : spont[key];
+      input.value = String(v);
+      setSpont({ ...spont, [key]: v });
+    });
+    const badge = el('small', { className: 'spec-todo', textContent: `${r.min}–${r.max} 要確認` });
+    return { input, row: el('label', { className: 'vent-field' }, el('span', {}, label, badge), input) };
+  };
+  const setSpont = (next: Spont) => {
+    spont = next;
+    sim = { ...sim, patient: withSpont(sim.patient, spont) };
+  };
+  const effort = spontRow('vent-effort', '自発呼吸の吸気努力 [cmH2O]（0 で自発なし）', EFFORT, 'spontaneousEffortCmH2O');
+  const spontRate = spontRow('vent-spontRate', '自発呼吸の回数 [/min]', SPONT_RATE, 'spontaneousRrPerMin');
   const inputs = new Map<NumKey, HTMLInputElement>();
   const fieldRows = new Map<NumKey, HTMLElement>();
+  const backupTags: HTMLElement[] = [];
   const makeFields = (fields: Field[]) => fields.map((f) => {
     const [min, max, source] = SETTING_RANGES[f.key];
     const input = el('input', { type: 'number', id: `vent-${f.key}`, step: String(f.step), min: String(min), max: String(max), title: `範囲 ${min}〜${max}（${source}）` });
@@ -87,6 +116,11 @@ export function mountVentilatorPanel(root: HTMLElement): void {
     const ok = source.startsWith('Evita') && !source.includes('VENT.'); // 下限がエンジンの未検証定数のもの（Ti）は除く
     const badge = el('small', { className: ok ? 'spec-ok' : 'spec-todo', textContent: `${min}–${max} ${ok ? '出典確認' : '要確認'}` });
     const row = el('label', { className: 'vent-field' }, el('span', {}, f.label, badge), input);
+    if (BACKUP_KEYS.includes(f.key)) {
+      const tag = el('small', { className: 'vent-backup', textContent: 'バックアップ換気用' });
+      backupTags.push(tag);
+      badge.before(tag);
+    }
     fieldRows.set(f.key, row);
     return row;
   });
@@ -106,6 +140,7 @@ export function mountVentilatorPanel(root: HTMLElement): void {
       if (row) row.hidden = !!f.show && !f.show(mode, vcBySel.value as VcBy);
     }
     for (const row of vcRows) row.hidden = mode !== 'VCV';
+    for (const tag of backupTags) tag.hidden = mode !== 'PSV';
   };
   modeSel.addEventListener('change', showModeFields);
   vcBySel.addEventListener('change', showModeFields);
@@ -115,7 +150,13 @@ export function mountVentilatorPanel(root: HTMLElement): void {
     // 今のモードで使わず表示もしていない項目は、現在の設定のまま
     for (const [k, input] of inputs) if (!fieldRows.get(k)?.hidden) next[k] = input.valueAsNumber;
     try {
+      const toPsv = next.mode === 'PSV' && vset().mode !== 'PSV';
       sim = setDeviceSettings<VentSettings>(sim, 'ventilator', (s) => ({ ...s, ...next }));
+      // vent-sim setMode(): 自発呼吸が無いまま PSV にすると支える呼吸が無いので、自発呼吸を入れる
+      if (toPsv && spont.spontaneousEffortCmH2O === 0) {
+        setSpont({ spontaneousEffortCmH2O: EFFORT.psv, spontaneousRrPerMin: SPONT_RATE.psv });
+        effort.input.value = String(EFFORT.psv); spontRate.input.value = String(SPONT_RATE.psv);
+      }
       errorBox.replaceChildren();
       errorBox.removeAttribute('role');
       fillForm();
@@ -133,7 +174,7 @@ export function mountVentilatorPanel(root: HTMLElement): void {
 
   presetSel.addEventListener('change', () => {
     preset = presetSel.value;
-    sim = newSim(preset, vset());
+    sim = newSim(preset, vset(), spont);
     buf.paw.fill(0); buf.flow.fill(0); buf.vol.fill(0); buf.i = 0;
   });
 
@@ -161,6 +202,7 @@ export function mountVentilatorPanel(root: HTMLElement): void {
     el('div', { className: 'vent-layout' },
       el('section', { className: 'vent-controls' },
         el('label', { className: 'vent-field' }, el('span', { textContent: '患者' }), presetSel),
+        effort.row, spontRate.row,
         el('label', { className: 'vent-field' }, el('span', { textContent: '換気モード' }), modeSel),
         el('fieldset', {}, el('legend', { textContent: '換気設定' }), ...vcRows, ...makeFields(VENT_FIELDS)),
         el('fieldset', {}, el('legend', { textContent: 'アラーム設定' }), ...makeFields(ALARM_FIELDS)),
@@ -205,10 +247,15 @@ export function mountVentilatorPanel(root: HTMLElement): void {
     box.replaceChildren(...build());
   };
   const drawNumbers = () => {
-    const s = vs(), last = s.last, ms = minuteStats(s), g = sim.patient.gasExchange, c = sim.patient.circulation;
+    const s = vs();
+    // 回路開放中と再接続後の 1 呼吸目が終わるまでは、開放前の測定値を出さない（EtCO2 の MR-012 と同じ考え方）
+    const fresh = (atS: number) => s.offEnd === null || atS > s.offEnd;
+    const last = s.last && fresh(s.last.t) ? s.last : null;
+    const pplat = s.pplat && fresh(s.pplat.at) ? s.pplat.value : null, peepTotal = s.peepTotal && fresh(s.peepTotal.at) ? s.peepTotal.value : null;
+    const ms = minuteStats(s), g = sim.patient.gasExchange, c = sim.patient.circulation;
     const items: [string, string][] = [
-      ['最高気道内圧 PIP', `${fmt(last?.PIP)} cmH2O`], ['プラトー圧', `${fmt(s.pplat?.value)} cmH2O`],
-      ['総 PEEP', `${fmt(s.peepTotal?.value)} cmH2O`], ['呼気一回換気量 VTe', `${fmt(last?.VTe)} mL`],
+      ['最高気道内圧 PIP', `${fmt(last?.PIP)} cmH2O`], ['プラトー圧', `${fmt(pplat)} cmH2O`],
+      ['総 PEEP', `${fmt(peepTotal)} cmH2O`], ['呼気一回換気量 VTe', `${fmt(last?.VTe)} mL`],
       ['分時換気量 MV', `${fmt(ms.MV, 1)} L/min`], ['呼吸回数 f', `${fmt(ms.f)} /min`],
       ['EtCO2', `${fmt(g.etco2MmHg)} mmHg`], ['SpO2（患者）', `${fmt(g.spo2Pct)} %`],
       ['PaCO2（患者）', `${fmt(g.paco2MmHg)} mmHg`], ['血圧（患者）', `${fmt(c.sbpMmHg)}/${fmt(c.dbpMmHg)} mmHg`],

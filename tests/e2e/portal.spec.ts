@@ -43,6 +43,30 @@ test('人工呼吸器: 波形と測定値が動き、設定変更・不正値の
   await page.getByRole('button', { name: '回路を開放' }).click();
   await expect(alarms).toContainText('回路開放');
   await expect(value('EtCO2')).toHaveText('0 mmHg');
+  await expect(value('最高気道内圧 PIP')).toHaveText('– cmH2O');
+  await expect(value('呼気一回換気量 VTe')).toHaveText('– mL');
   await page.getByRole('button', { name: '回路を接続' }).click();
   await expect(alarms).not.toContainText('回路開放');
+  await expect(value('呼気一回換気量 VTe')).toHaveText(/^\d+ mL$/, { timeout: 15_000 });
+});
+
+test('PSV: 選ぶと自発呼吸が入り支えられる。自発呼吸を止めるとバックアップに移り、再開すると戻る', async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.goto('/');
+  const alarms = page.locator('#vent-alarms'), effort = page.getByLabel(/自発呼吸の吸気努力/);
+  await expect(page.getByText('バックアップ換気用').first()).toBeHidden();
+  await page.getByLabel('換気モード').selectOption('PSV');
+  await expect(page.getByText('バックアップ換気用')).toHaveCount(3);
+  await expect(page.getByText('バックアップ換気用').first()).toBeVisible();
+  await page.getByLabel('無呼吸時間 [s]').fill('5');
+  await page.getByRole('button', { name: '設定を適用' }).click();
+  await expect(effort).toHaveValue('6');
+  await page.waitForTimeout(7_000); // 無呼吸時間 5 s を超えてもバックアップに入らない
+  await expect(alarms).not.toContainText('バックアップ');
+  await effort.fill('0');
+  await effort.blur();
+  await expect(alarms).toContainText('バックアップ換気中', { timeout: 15_000 });
+  await effort.fill('6');
+  await effort.blur();
+  await expect(alarms).not.toContainText('バックアップ', { timeout: 20_000 });
 });
