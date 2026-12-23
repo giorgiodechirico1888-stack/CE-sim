@@ -211,7 +211,7 @@ export function mountVentilatorPanel(root: HTMLElement): void {
       ),
       el('section', { className: 'vent-display' }, canvas, el('h3', { textContent: 'アラーム' }), alarmList, el('h3', { textContent: '測定値' }), numerics),
     ),
-    el('p', { className: 'note', textContent: '「出典確認」は設定範囲を製品資料で確認した項目、「要確認」は専門家の確認待ちです（詳しい出典は入力欄にカーソルを合わせると表示）。波形・測定値は教育用モデルの計算値で、未検証の係数を含みます。' }),
+    el('p', { className: 'note', textContent: '「出典確認」は設定範囲を製品資料で確認した項目、「要確認」は専門家の確認待ちです（詳しい出典は入力欄にカーソルを合わせると表示）。波形・測定値は教育用モデルの計算値で、未検証の係数を含みます。回路開放時の SpO2 の下がり方は、30 秒程度までの短い開放でも目安です。長い開放では低下を小さく見積もる可能性があり、再接続後の回復は実際より速く表示されることがあります。吸引の陰圧と、開放で胸腔内圧が下がることによる血圧の変化は表していません。' }),
   );
   fillForm();
 

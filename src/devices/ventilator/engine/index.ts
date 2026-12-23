@@ -24,7 +24,9 @@ const ventilator: DeviceModule<VentState, VentSettings> = {
       physiology: {
         alveolarVentilationLpm: minuteVA(patient, s),
         fio2: set.fio2Pct / 100,
-        peepCmH2O: set.peepCmH2O,
+        // MR-018（教員判断 2026-12-23、案 A）: 回路開放中は PEEP がかからない。生理モデルはこの値をシャントの計算だけに使う
+        // shortcut: FRC 2400 mL 固定のままなので、長い開放では低下を過小評価する。長い開放を扱うときに MR-009 の式と一緒に見直す
+        peepCmH2O: s.circuitOpen ? 0 : set.peepCmH2O,
         // vent-sim targets(): 呼吸記録が無いときは 8 cmH2O
         meanAirwayPressureCmH2O: last ? last.Pmean : 8,
         autoPeepCmH2O: last ? last.autoPEEP : 0,
