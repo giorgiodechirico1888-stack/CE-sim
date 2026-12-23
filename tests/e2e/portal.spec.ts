@@ -519,3 +519,13 @@ test('操作感: 設定を選び、ダイヤルで変え、確定して初めて
   await expect(page.locator('#mon-numerics .in-alarm-high')).toHaveClass([/acked/, /acked/]);
   await expect(now).toContainText('無呼吸（確認済み）');
 });
+
+test('画面の幅: どの幅でも横にはみ出さず、患者の絵が機器を大きく押し下げない', async ({ page }) => {
+  await page.goto('/');
+  for (const width of [390, 720, 1009, 1088, 1366]) {
+    await page.setViewportSize({ width, height: 800 });
+    const [over, scene] = await page.evaluate(() => [document.documentElement.scrollWidth - innerWidth, document.querySelector('.scene')?.getBoundingClientRect().height ?? Infinity]);
+    expect(over, `${width}px`).toBeLessThanOrEqual(0);
+    expect(scene, `${width}px`).toBeLessThan(320);
+  }
+});

@@ -148,6 +148,8 @@ fieldset { border: 1px solid var(--line); border-radius: 8px; min-width: 0; }
 .spec-todo { color: #92400e; }
 
 @media (max-width: 68rem) { #app { grid-template-columns: minmax(0, 1fr); } }
+/* 1 列でも幅があるときは、絵を左に置き、機器が下へ押し出されないようにする */
+@media (min-width: 44.01rem) and (max-width: 68rem) { #bed { display: flow-root; } .scene { float: left; width: 19rem; margin-right: 1.25rem; } }
 @media (max-width: 44rem) {
   #app { padding: .5rem; }
   .device { padding: .5rem; border-radius: 12px; }
