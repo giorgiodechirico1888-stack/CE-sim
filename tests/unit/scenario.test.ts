@@ -83,6 +83,9 @@ describe('シナリオ ards-peep-titration', () => {
     expect(worse.run.pending).toEqual([]);
     expect(spo2(before)).toBeGreaterThan(95);
     expect(spo2(worse)).toBeLessThan(92);
+    // 課題「SpO2 低下アラームを認知する」が成り立つ: 何もしなければモニタの SpO2 下限アラームが出る
+    expect(worse.sim.devices[1]?.alarms.map((a) => a.code)).toEqual([]);
+    expect(play(worse, 10).sim.devices[1]?.alarms.map((a) => a.code)).toEqual(['SPO2_LOW']);
     const treated = play({ ...worse, sim: setDeviceSettings<VentSettings>(worse.sim, 'ventilator', (v) => ({ ...v, peepCmH2O: 12 })) }, 60);
     expect(spo2(treated)).toBeGreaterThan(spo2(worse) + 5);
   });
