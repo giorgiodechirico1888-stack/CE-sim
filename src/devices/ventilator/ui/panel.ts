@@ -167,7 +167,7 @@ export function mountVentilatorPanel(root: HTMLElement): void {
       const labelOf = (m: string) => m.replace(/^(\w+):/, (all, k: string) => {
         const f = [...VENT_FIELDS, ...ALARM_FIELDS].find((x) => x.key === k);
         return f ? `${f.label}:` : all;
-      });
+      }).replace(/NaN は (.+) の範囲外$/, '未入力（$1 で入力）'); // 空欄は valueAsNumber が NaN
       errorBox.replaceChildren(...msg.replace(/^[^:]*:\s*/, '').split(/;\s*/).map((m) => el('li', { textContent: labelOf(m) })));
     }
   });
@@ -227,13 +227,15 @@ export function mountVentilatorPanel(root: HTMLElement): void {
     const w = canvas.width, h = canvas.height / traces.length;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     traces.forEach((t, row) => {
-      const y0 = row * h, y = (v: number) => y0 + h - ((Math.min(t.max, Math.max(t.min, v)) - t.min) / (t.max - t.min)) * h;
+      // 既定の目盛を超えたら整数倍に広げる（頭が切れるとプラトーに見えるため）
+      const k = Math.max(1, Math.ceil(Math.max(...t.data.map(Math.abs)) / t.max)), min = t.min * k, max = t.max * k;
+      const y0 = row * h, y = (v: number) => y0 + h - ((Math.max(min, v) - min) / (max - min)) * h;
       ctx.strokeStyle = '#ccc'; ctx.beginPath(); ctx.moveTo(0, y(0)); ctx.lineTo(w, y(0)); ctx.stroke();
-      ctx.fillStyle = '#333'; ctx.fillText(`${t.label}（${t.min}〜${t.max}）`, 4, y0 + 12);
+      ctx.fillStyle = '#333'; ctx.fillText(`${t.label}（${min}〜${max}）`, 4, y0 + 12);
       ctx.strokeStyle = t.color; ctx.beginPath();
-      for (let k = 0; k < SAMPLES; k++) {
-        const v = t.data[(buf.i + k) % SAMPLES] ?? 0, x = (k / SAMPLES) * w;
-        if (k === 0) ctx.moveTo(x, y(v)); else ctx.lineTo(x, y(v));
+      for (let j = 0; j < SAMPLES; j++) {
+        const v = t.data[(buf.i + j) % SAMPLES] ?? 0, x = (j / SAMPLES) * w;
+        if (j === 0) ctx.moveTo(x, y(v)); else ctx.lineTo(x, y(v));
       }
       ctx.stroke();
     });
