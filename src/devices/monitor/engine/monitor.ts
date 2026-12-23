@@ -1,7 +1,7 @@
 import type { Alarm } from '../../../core/device';
 import { createRng, nextRandom, type RngState } from '../../../core/clock/prng';
 import type { PatientState } from '../../../core/patient/types';
-import { MON as K, type Limit, type LimitKey, type MonitorSettings } from './params';
+import { DEFAULT_MONITOR_SETTINGS, MON as K, type Limit, type LimitKey, type MonitorSettings } from './params';
 import { arterialShape, co2Shape, normalBeat } from './waveforms';
 
 /**
@@ -48,11 +48,12 @@ export function settleMonitor(patient: PatientState, s: MonitorState): MonitorSt
 }
 
 export function validateMonitorSettings(s: MonitorSettings): string[] {
-  return Object.entries(s.limits).flatMap(([k, l]) =>
+  const missing = Object.keys(DEFAULT_MONITOR_SETTINGS.limits).filter((k) => !(k in s.limits)).map((k) => `${k}: 上下限が無い`);
+  return missing.concat(Object.entries(s.limits).flatMap(([k, l]) =>
     !Number.isFinite(l.low) || !Number.isFinite(l.high) ? [`${k}: 上下限が数値でない`]
       : l.low < 0 ? [`${k}: 下限 ${l.low} は 0 以上にする`]
       : k === 'spo2' && l.high > 100 ? [`${k}: 上限 ${l.high} は 100 以下にする`]
-      : l.low >= l.high ? [`${k}: 下限 ${l.low} は上限 ${l.high} より小さくする`] : []);
+      : l.low >= l.high ? [`${k}: 下限 ${l.low} は上限 ${l.high} より小さくする`] : []));
 }
 
 /** 拍動成分の合計。速い心拍では形を時間方向に縮める。PM pulseAt() */

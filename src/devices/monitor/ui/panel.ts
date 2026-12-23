@@ -78,7 +78,15 @@ export function mountMonitorPanel(root: HTMLElement, session: Session): void {
   };
 
   session.panels.push({
-    onRestart: waves.clear,
+    onRestart: () => {
+      waves.clear();
+      for (const i of inputs) {
+        const l = settings().limits[i.key];
+        i.low.value = String(l.low); i.high.value = String(l.high); i.on.checked = l.on !== false;
+      }
+      errors.replaceChildren();
+      errors.removeAttribute('role');
+    },
     onTick: () => {
       const { ecgMv, abpMmHg, pleth, co2MmHg } = (session.slot('monitor').state as MonitorState).sample;
       waves.push(ecgMv, abpMmHg, pleth, co2MmHg);

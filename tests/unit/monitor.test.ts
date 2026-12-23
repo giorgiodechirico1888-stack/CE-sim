@@ -166,6 +166,7 @@ describe('モニタの入口の検査と manifest', () => {
     expect(bad({ low: NaN, high: 50 })).toThrow('hr');
     expect(bad({ low: -1, high: 120 })).toThrow('0 以上');
     expect(() => attach(monitor, p, { limits: { ...SET.limits, spo2: { low: 90, high: 101 } } })).toThrow('100 以下');
+    expect(() => attach(monitor, p, { limits: { hr: SET.limits.hr } as typeof SET.limits })).toThrow('spo2: 上下限が無い');
     const vf = { ...p, cardiacElectrical: { ...p.cardiacElectrical, rhythm: 'vf' } };
     expect(() => stepMonitor(vf, initMonitorState(p, SET), 0.005)).toThrow('未対応の調律');
   });
