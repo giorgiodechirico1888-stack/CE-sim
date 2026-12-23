@@ -131,7 +131,7 @@ export function mountScenarioPanel(root: HTMLElement, session: Session, scenario
       debrief.replaceChildren(
         el('h3', { textContent: `結果: ${a.score} / ${a.max} 点` }),
         el('ul', { id: 'results' }, ...a.results.map((r) => el('li', {}, el('strong', { textContent: `${STATUS[r.kind][r.status]}（${r.status === 'na' ? '採点なし' : `${r.status === 'hit' ? r.points : 0}/${r.points} 点`}）` }), ` ${r.why}`))),
-        el('p', { className: 'note', textContent: '「対象外」は、対応するアラームが一度も出なかった項目で、満点からも除いています。採点は決めた規則による自動判定で、臨床能力の評価ではありません。' }),
+        el('p', { className: 'note', textContent: '「対象外」は、アラームが一度も出なかった確認の項目と、人工呼吸器の設定を一度も変えなかったときの避ける項目で、満点からも除いています。採点は決めた規則による自動判定で、臨床能力の評価ではありません。' }),
         feedbackPanel({
           provider: ollama, rules: ruleQuestions(a), closed: view.signal,
           prompt: () => feedbackPrompt(sc, a, a.results.map((r) => `${STATUS[r.kind][r.status]}: ${r.why}`), all),

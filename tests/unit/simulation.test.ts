@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { createPatient } from '../../src/core/patient/presets';
 import { attach, prepare, setDeviceSettings, setDeviceState, tick, type Simulation } from '../../src/core/simulation';
 import type { DeviceEvent } from '../../src/core/device';
-import ventilator, { DEFAULT_SETTINGS, minuteVA, releaseBackup, validateVentSettings, type VentSettings, type VentState } from '../../src/devices/ventilator/engine';
+import ventilator, { ventAlarms, DEFAULT_SETTINGS, initVentState, minuteVA, releaseBackup, validateVentSettings, type BreathRecord, type VentSettings, type VentState } from '../../src/devices/ventilator/engine';
 
 const start = (preset: string, s: Partial<VentSettings> = {}) => {
   const patient = createPatient(preset);
@@ -279,5 +279,42 @@ describe('人工呼吸器 × 共通患者モデルの結合', () => {
     let sim = run(start('adult-normal', { mode: 'PSV', psCmH2O: 8 }), 15).sim;
     sim = setDeviceState<VentState>(sim, 'ventilator', releaseBackup);
     expect((sim.devices[0]?.state as VentState).backup).toBe(false);
+  });
+});
+
+describe('PEEP圧低下（教員判断 2026-12-23: PEEP を変えた後の最初の呼吸が終わるまで判定しない）', () => {
+  // 換気周期のどこで変えても同じになるよう、時刻をずらして確かめる
+  it.each([10_000, 10_500, 11_500, 12_500, 13_500])('PEEP 5 → 12 に上げても出ない（%i ms）', (at) => {
+    const p = createPatient('adult-ards-moderate');
+    let sim = prepare(p, [attach(ventilator, p, DEFAULT_SETTINGS)]);
+    const codes: unknown[] = [];
+    while (sim.tMs < at + 15_000) {
+      if (sim.tMs === at) sim = setDeviceSettings<VentSettings>(sim, 'ventilator', (s) => ({ ...s, peepCmH2O: 12 }));
+      const r = tick(sim);
+      sim = r.sim;
+      codes.push(...r.events.filter((e) => e.type === 'device.alarm.raise').map((e) => e.payload.code));
+    }
+    expect(codes).not.toContain('PEEP_LOW');
+  });
+
+  it.each([[11_000, 13_000], [11_000, 11_500], [9_000, 13_000]])('PEEP 12 → 5 → 12 と戻しても出ない（%i・%i ms）', (down, up) => {
+    const p = createPatient('adult-ards-moderate');
+    let sim = prepare(p, [attach(ventilator, p, { ...DEFAULT_SETTINGS, peepCmH2O: 12 })]);
+    const raised: unknown[] = [];
+    while (sim.tMs < 25_000) {
+      if (sim.tMs === down || sim.tMs === up) { const peepCmH2O = sim.tMs === up ? 12 : 5; sim = setDeviceSettings<VentSettings>(sim, 'ventilator', (s) => ({ ...s, peepCmH2O })); }
+      const r = tick(sim);
+      sim = r.sim;
+      raised.push(...r.events.filter((e) => e.type === 'device.alarm.raise').map((e) => e.payload.code));
+    }
+    expect(raised).not.toContain('PEEP_LOW');
+  });
+
+  it('PEEP を変えていないのに呼気終末の圧が低ければ出る', () => {
+    const p = createPatient('adult-normal'), s = initVentState(p, DEFAULT_SETTINGS);
+    const last = (peepCmH2O: number) => ({ PIP: 20, Ti: 1, Te: 3, EEP: 1, peepCmH2O }) as BreathRecord;
+    const has = (x: BreathRecord) => ventAlarms({ ...s, last: x }, DEFAULT_SETTINGS).some((a) => a.code === 'PEEP_LOW');
+    expect(has(last(DEFAULT_SETTINGS.peepCmH2O))).toBe(true);
+    expect(has(last(DEFAULT_SETTINGS.peepCmH2O - 3))).toBe(false);
   });
 });

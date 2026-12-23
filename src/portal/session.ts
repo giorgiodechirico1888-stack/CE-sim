@@ -44,6 +44,9 @@ export class Session {
     this.sim = prepare(patient, devices(patient));
   }
 
+  /** シナリオの病態変化を再生している間は true（患者は選んだプリセットのままではない） */
+  get inScenario(): boolean { return this.scenario !== null; }
+
   slot(id: string): DeviceSlot {
     const d = this.sim.devices.find((x) => x.module.id === id);
     if (!d) throw new Error(`機器 ${id} が接続されていない`);
