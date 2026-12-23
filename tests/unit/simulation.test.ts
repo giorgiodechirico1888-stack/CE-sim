@@ -115,6 +115,19 @@ describe('人工呼吸器 × 共通患者モデルの結合', () => {
     expect((n0?.spo2 ?? 0) - (n30?.spo2 ?? 0)).toBeLessThan(0.5);
   });
 
+  it('MR-018: 回路開放中は平均気道内圧と auto-PEEP も 0 とし、陽圧で下がっていた血圧が戻る。再接続で再び下がる', () => {
+    // 値は docs/mr-018-proposal.md の項目 3 の試算（FiO2 50%、開放 30 秒）
+    for (const [preset, peepCmH2O, closedMap, openMap] of [['adult-ards-moderate', 12, 83.4, 92.5], ['adult-copd', 5, 88.9, 92.8]] as const) {
+      const before = run(start(preset, { peepCmH2O }), 30).sim;
+      const opened = run(setDeviceState<VentState>(before, 'ventilator', (s) => ({ ...s, circuitOpen: true })), 30).sim;
+      const back = run(setDeviceState<VentState>(opened, 'ventilator', (s) => ({ ...s, circuitOpen: false })), 60).sim;
+      expect(before.patient.circulation.mapMmHg, preset).toBeCloseTo(closedMap, 1);
+      expect(opened.patient.circulation.mapMmHg, preset).toBeCloseTo(openMap, 1);
+      expect(opened.patient.respiratory.autoPeepCmH2O, preset).toBe(0);
+      expect(Math.abs(back.patient.circulation.mapMmHg - closedMap), preset).toBeLessThan(1);
+    }
+  });
+
   it('MR-010: 過膨張（Pplat 28 超）の死腔ぶん肺胞換気量が減る', () => {
     const { sim } = run(start('adult-ards-moderate'), 30);
     const s = sim.devices[0]?.state as VentState;
