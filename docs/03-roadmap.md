@@ -14,7 +14,7 @@
 
 ## MVP 後（優先順の案）
 
-1. 麻酔器（atlan-sim engine をそのまま `exclusiveGroup: airway` の 2 台目として結合）
+1. 麻酔器（[設計案 04](04-anesthesia-design.md)。機器層だけを移植し、生理は Core を使う。`exclusiveGroup: airway` の 2 台目）
 2. ペースメーカ＋心電図（pacemaker `PacemakerEngine` を移植、`cardiacElectrical.paced` に書く。ECG-sim の 500 問は静的クイズとして流用、`ecg_synth` は必要時に TS 移植）
 3. 輸液ポンプ（`interventions` 領域を新設：薬剤→循環への影響モデルは医学レビュー必須）
 4. 血液浄化（rrt-sim。Python 参照実装→fixture の CI 方式ごと移す）
