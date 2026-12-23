@@ -7,14 +7,28 @@
   "entry": "devices/monitor/engine/index.ts",
   "ui": "devices/monitor/ui/panel.ts",
   "patientStateRange": "^0.1.0",
-  "reads": ["cardiacElectrical", "circulation", "gasExchange.spo2Pct", "gasExchange.etco2MmHg", "respiratory.flowLps", "respiratory.spontaneousRrPerMin"],
+  "reads": ["cardiacElectrical", "circulation", "gasExchange.spo2Pct", "gasExchange.etco2MmHg", "respiratory.flowLps", "respiratory.obstructiveAirway"],
   "writes": [],
   "alarms": [
-    { "code": "SPO2_LOW", "priority": "high", "source": "PatientMonitor-sim js/alarms.js（IEC 60601-1-8 参考・適合未確認）" },
+    { "code": "ASYSTOLE", "priority": "high", "source": "PatientMonitor-sim js/alarms.js（IEC 60601-1-8 参考・適合未確認）" },
+    { "code": "SPO2_CRITICAL", "priority": "high", "source": "PatientMonitor-sim js/alarms.js" },
+    { "code": "APNEA", "priority": "high", "source": "PatientMonitor-sim js/alarms.js" },
+    { "code": "CO2_ABSENT", "priority": "high", "source": "PatientMonitor-sim js/alarms.js" },
+    { "code": "PAUSE", "priority": "medium", "source": "PatientMonitor-sim js/alarms.js" },
+    { "code": "HR_LOW", "priority": "medium", "source": "PatientMonitor-sim js/alarms.js" },
     { "code": "HR_HIGH", "priority": "medium", "source": "PatientMonitor-sim js/alarms.js" },
-    { "code": "ETCO2_HIGH", "priority": "medium", "source": "PatientMonitor-sim js/alarms.js" }
+    { "code": "SPO2_LOW", "priority": "medium", "source": "PatientMonitor-sim js/alarms.js" },
+    { "code": "SPO2_HIGH", "priority": "medium", "source": "PatientMonitor-sim js/alarms.js" },
+    { "code": "ABP_SYS_LOW", "priority": "medium", "source": "PatientMonitor-sim js/alarms.js" },
+    { "code": "ABP_SYS_HIGH", "priority": "medium", "source": "PatientMonitor-sim js/alarms.js" },
+    { "code": "RR_LOW", "priority": "medium", "source": "PatientMonitor-sim js/alarms.js" },
+    { "code": "RR_HIGH", "priority": "medium", "source": "PatientMonitor-sim js/alarms.js" },
+    { "code": "ETCO2_LOW", "priority": "medium", "source": "PatientMonitor-sim js/alarms.js" },
+    { "code": "ETCO2_HIGH", "priority": "medium", "source": "PatientMonitor-sim js/alarms.js" },
+    { "code": "TEMP_LOW", "priority": "medium", "source": "PatientMonitor-sim js/alarms.js" },
+    { "code": "TEMP_HIGH", "priority": "medium", "source": "PatientMonitor-sim js/alarms.js" }
   ],
   "specStatus": "edu_model",
-  "origin": "PatientMonitor-sim@claude/project-thread-8luego",
+  "origin": "PatientMonitor-sim@main (46fab0a)",
   "disclaimer": "教育用モデル。実機の挙動・数値を保証しない。"
 }
