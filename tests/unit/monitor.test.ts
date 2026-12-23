@@ -105,6 +105,11 @@ describe('モニタ × 人工呼吸器 × 共通患者モデル', () => {
     expect((apnea?.at ?? 0) + lastBreath).toBeCloseTo(MON.apneaAlarmS.value, 1);
     expect(co2?.at).toBeLessThan(apnea?.at ?? 0);
     expect(monitorNumerics(mon(opened.sim)).rrPerMin).toBe(0);
+    // 無呼吸になっても、CO2 が戻るまでは「CO2 検出なし」を残す（教員判断 2026-12-23）。高・低の限界は無呼吸中は見ない
+    expect(opened.events.filter((e) => e.type === 'device.alarm.clear' && e.payload.code === 'CO2_ABSENT')).toEqual([]);
+    expect(monitorAlarms(monitorNumerics(mon(opened.sim)), SET).map((a) => a.code)).toEqual(expect.arrayContaining(['APNEA', 'CO2_ABSENT']));
+    const co2At = (etco2MmHg: number) => monitorAlarms({ ...monitorNumerics(mon(opened.sim)), etco2MmHg }, SET).map((a) => a.code).filter((c) => c.includes('CO2'));
+    expect([co2At(4), co2At(5), co2At(20)]).toEqual([['CO2_ABSENT'], [], []]);
     const closed = run(circuit(opened.sim, false), 60);
     expect(closed.events.some((e) => e.type === 'device.alarm.clear' && e.payload.code === 'APNEA')).toBe(true);
     expect(monitorAlarms(monitorNumerics(mon(closed.sim)), SET)).toEqual([]);
