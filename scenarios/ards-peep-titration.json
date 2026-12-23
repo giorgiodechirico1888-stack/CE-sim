@@ -1,17 +1,18 @@
 {
   "id": "ards-peep-titration",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "title": "ARDS 患者の低酸素血症：PEEP・FiO2 調整（MVP サンプル）",
   "status": "draft",
   "review": { "items": [
     { "claim": "PEEP 上昇でシャント率が低下し SpO2 が改善する", "basis": "assumption", "source": "要専門家確認（vent-sim ventilator-model.md の shunt モデル）" },
-    { "claim": "正常肺から 60 秒で中等症 ARDS（adult-ards-moderate と同じ値）へ増悪させる", "basis": "assumption", "source": "教員判断 2026-12-07（増悪の速さは教育用の簡略化、要専門家確認）" }
+    { "claim": "正常肺から 60 秒で中等症 ARDS（adult-ards-moderate と同じ値）へ増悪させる", "basis": "assumption", "source": "教員判断 2026-12-07（増悪の速さは教育用の簡略化、要専門家確認）" },
+    { "claim": "初期設定の FiO2 40% では、対応しないと開始約 157 秒で SpO2 下限アラームが出る", "basis": "assumption", "source": "教員判断 2026-12-23（時刻は教育用モデルの計算値、要専門家確認）" }
   ] },
   "roles": ["CE"],
   "requires": { "devices": ["ventilator", "monitor"] },
   "seed": 20261204,
   "initialPatient": "adult-normal",
-  "initialDeviceSettings": { "ventilator": { "mode": "VCV", "vtMl": 450, "rrPerMin": 16, "peepCmH2O": 5, "fio2Pct": 50 } },
+  "initialDeviceSettings": { "ventilator": { "mode": "VCV", "vtMl": 450, "rrPerMin": 16, "peepCmH2O": 5, "fio2Pct": 40 } },
   "objectives": ["低酸素アラームに気づき、原因を評価する", "PEEP/FiO2 を段階的に調整し、Pplat を安全域に保つ"],
   "timeline": [
     { "atS": 30, "action": "patient.ramp", "target": "respiratory.shuntBaseFraction", "value": 0.35, "durationS": 60 },

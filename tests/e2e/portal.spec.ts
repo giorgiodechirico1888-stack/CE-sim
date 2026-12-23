@@ -196,3 +196,32 @@ test('モニタ: 上下限の変更でアラームが変わり、不正な値は
   await expect(alarms).toHaveText('アラームなし');
   await expect(hrLimit).toHaveText('上下限アラーム停止中');
 });
+
+test('シナリオ: 教員モードで開始すると増悪して SpO2 が下がり、終了すると最初の状態に戻る', async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.clock.install();
+  await page.goto('/');
+  const start = page.getByRole('button', { name: 'シナリオを開始' }), stop = page.getByRole('button', { name: 'シナリオを終了' });
+  const status = page.locator('#scenario-status'), elapsed = page.locator('#scenario-elapsed');
+  const spo2 = async () => parseFloat(await page.locator('#mon-numerics dt:text-is("SpO2") + dd').innerText());
+  await expect(start).toBeDisabled(); // 未承認のシナリオは、教員モードにしないと選べない
+  await expect(status).toHaveText('承認済みのシナリオはまだありません。');
+  await page.getByLabel(/教員モード/).check();
+  await page.locator('#vent-preset').selectOption('adult-copd'); // 前の患者や設定は引き継がない
+  await start.click();
+  await expect(status).toContainText('実行中: ARDS');
+  await expect(page.locator('#vent-preset')).toHaveValue('adult-normal');
+  await expect(page.getByLabel(/^一回換気量 VT/)).toHaveValue('450'); // シナリオの初期設定
+  await page.clock.runFor(10_000);
+  await expect(elapsed).toHaveText(/^経過 0:(09|10)$/);
+  expect(await spo2()).toBeGreaterThanOrEqual(99);
+  await page.clock.runFor(85_000); // 30〜90 秒で増悪する。その後の経過と PEEP の効果は単体テストで確かめる
+  expect(await spo2()).toBeLessThanOrEqual(97);
+
+  await stop.click();
+  await expect(status).toHaveText('シナリオは実行していません。');
+  await expect(stop).toBeDisabled();
+  await expect(page.getByLabel(/^一回換気量 VT/)).toHaveValue('500'); // 機器も既定の設定に戻る
+  await page.clock.runFor(1_000);
+  expect(await spo2()).toBeGreaterThanOrEqual(98);
+});

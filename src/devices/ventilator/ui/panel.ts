@@ -1,4 +1,4 @@
-import { createPatient, PATIENT_PRESETS } from '../../../core/patient/presets';
+import { PATIENT_PRESETS } from '../../../core/patient/presets';
 import type { PatientState } from '../../../core/patient/types';
 import { setDeviceSettings, setDeviceState } from '../../../core/simulation';
 import type { Session } from '../../../portal/session';
@@ -153,7 +153,7 @@ export function mountVentilatorPanel(root: HTMLElement, session: Session): void 
   });
 
   presetSel.addEventListener('change', () => {
-    session.restart(withSpont(createPatient(presetSel.value), spont));
+    session.restart(presetSel.value, { change: (p) => withSpont(p, spont) });
   });
 
   const circuitBtn = el('button', { type: 'button', id: 'vent-circuit' });
@@ -215,7 +215,17 @@ export function mountVentilatorPanel(root: HTMLElement, session: Session): void 
   };
 
   session.panels.push({
-    onRestart: waves.clear,
+    onRestart: () => {
+      waves.clear();
+      // 患者や設定が外から替わることがある（シナリオの開始）ので、入力欄を今の状態に合わせる
+      const r = session.sim.patient.respiratory;
+      spont = { spontaneousEffortCmH2O: r.spontaneousEffortCmH2O ?? 0, spontaneousRrPerMin: r.spontaneousRrPerMin ?? 0 };
+      effort.input.value = String(spont.spontaneousEffortCmH2O); spontRate.input.value = String(spont.spontaneousRrPerMin);
+      presetSel.value = session.presetId;
+      errorBox.replaceChildren();
+      errorBox.removeAttribute('role');
+      fillForm();
+    },
     onTick: () => { const s = vs(); waves.push(s.Paw, s.Qm * 60, s.volTrace); },
     onFrame: () => { waves.draw(); drawNumbers(); },
   });

@@ -4,6 +4,7 @@ import scenarioSchema from '../../../schemas/scenario.schema.json';
 import patientStateSchema from '../../../schemas/patient-state.schema.json';
 import learningEventSchema from '../../../schemas/learning-event.schema.json';
 import { PATIENT_PRESETS } from '../patient/presets';
+import { startScenario, type TimelineEvent } from '../scenario/runner';
 
 // format（date 等）は値の妥当性ではなく注釈として扱う。ajv-formats を足さないための判断
 const ajv = new Ajv2020({ allErrors: true, validateFormats: false });
@@ -23,7 +24,8 @@ export interface DeviceRegistryEntry { id: string; manifest: string; enabled: bo
 export interface ScenarioRegistryEntry { id: string; file: string; requires: string[]; status: string }
 export interface Scenario {
   id: string; status: string; initialPatient: string; requires: { devices: string[] };
-  timeline: { action: string; target?: string; value?: unknown }[];
+  initialDeviceSettings?: Record<string, unknown>;
+  timeline: TimelineEvent[];
 }
 
 const fmt = (errs: ErrorObject[] | null | undefined) =>
@@ -94,6 +96,14 @@ export function validateRegistries(input: {
         else if (typeof cur !== typeof ev.value) errors.push(`scenario ${s.id}: timeline の ${ev.target} の値の型が ${typeof cur} でない`);
         else if (ev.action === 'patient.ramp' && typeof cur !== 'number') errors.push(`scenario ${s.id}: ${ev.target} は数値でないので ramp できない`);
       }
+    }
+    try {
+      startScenario(sc.timeline); // 実行時と同じ検査
+    } catch (e) {
+      errors.push(`scenario ${s.id}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    for (const dev of Object.keys(sc.initialDeviceSettings ?? {})) {
+      if (!sc.requires.devices.includes(dev)) errors.push(`scenario ${s.id}: initialDeviceSettings の ${dev} が requires.devices に無い`);
     }
     for (const dev of sc.requires.devices) {
       if (!enabled.has(dev)) errors.push(`scenario ${s.id}: 機器 ${dev} が未登録または無効`);

@@ -1,11 +1,11 @@
-import { createPatient } from '../core/patient/presets';
-import { attach, prepare } from '../core/simulation';
+import { attach } from '../core/simulation';
 import { loadRegistries } from '../core/registry/load';
 import { validateRegistries } from '../core/registry/validate';
 import monitor, { DEFAULT_MONITOR_SETTINGS } from '../devices/monitor/engine';
 import { mountMonitorPanel } from '../devices/monitor/ui/panel';
 import ventilator, { DEFAULT_SETTINGS } from '../devices/ventilator/engine';
 import { mountVentilatorPanel } from '../devices/ventilator/ui/panel';
+import { mountScenarioPanel, type RunnableScenario } from './scenarioPanel';
 import { Session } from './session';
 
 // レジストリの内容と検証結果、同じ患者につないだ人工呼吸器とモニタのパネルを表示するシェル
@@ -44,16 +44,18 @@ if (errors.length) {
 }
 
 // shortcut: 接続する機器は固定。シナリオが機器を選ぶ段階（Phase 4）でレジストリから組み立てる
-const patient = createPatient('adult-normal');
-const session = new Session(prepare(patient, [
+const session = new Session('adult-normal', (patient) => [
   attach(ventilator, patient, DEFAULT_SETTINGS),
   attach(monitor, patient, DEFAULT_MONITOR_SETTINGS),
-]));
+]);
 const mount = (id: string, panel: (root: HTMLElement, s: Session) => void) => {
   const root = Object.assign(document.createElement('section'), { id });
   app.append(root);
   panel(root, session);
 };
+// レジストリの検証に通らないシナリオは実行させない
+const scenarios = errors.length ? [] : reg.scenarios.map((s) => reg.scenarioFiles[s.file] as RunnableScenario);
+mount('scenario', (root, s) => { mountScenarioPanel(root, s, scenarios, { ventilator: DEFAULT_SETTINGS, monitor: DEFAULT_MONITOR_SETTINGS }); });
 mount('monitor', mountMonitorPanel);
 mount('ventilator', mountVentilatorPanel);
 session.start();
