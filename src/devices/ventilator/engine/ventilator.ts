@@ -121,11 +121,13 @@ export type Trigger = '時間' | '患者';
 export interface BreathRecord {
   t: number; end: number; interval: number; VTi: number; VTe: number; VTp: number; PIP: number; Pmean: number;
   Ti: number; Te: number; trig: Trigger; plim: boolean; btype: BreathType; PplatTrue: number; autoPEEP: number; EEP: number;
+  /** この呼吸の間の設定 PEEP。途中で変わった呼吸は null */
+  peepCmH2O: number | null;
 }
 
 interface CurrentBreath {
   t0: number; PIP: number; VTi: number; VTe: number; PawInt: number; Ti: number; Vstart: number; Vend: number;
-  qpk: number; plim: boolean; trig: Trigger; btype: BreathType;
+  qpk: number; plim: boolean; trig: Trigger; btype: BreathType; peepCmH2O: number | null;
 }
 
 interface Measurement { value: number; at: number; key: string }
@@ -211,8 +213,8 @@ const measKey = (set: VentSettings, patient: PatientState) => {
   return JSON.stringify([vent, lungOf(patient)]);
 };
 
-function newBreath(t: number, V: number, trig: Trigger, btype: BreathType): CurrentBreath {
-  return { t0: t, PIP: -99, VTi: 0, VTe: 0, PawInt: 0, Ti: 0, Vstart: V, Vend: V, qpk: 0, plim: false, trig, btype };
+function newBreath(t: number, V: number, trig: Trigger, btype: BreathType, peepCmH2O: number): CurrentBreath {
+  return { t0: t, PIP: -99, VTi: 0, VTe: 0, PawInt: 0, Ti: 0, Vstart: V, Vend: V, qpk: 0, plim: false, trig, btype, peepCmH2O };
 }
 
 /** VS 初期化: PEEP で釣り合う肺気量から呼気相で始める */
@@ -224,7 +226,7 @@ export function initVentState(patient: PatientState, set: VentSettings): VentSta
   return {
     t: 0, mph: 0, V, phase: 'exp', pt: 0, lastStart: -4, lastMand: -4, prevInterval: 4, started: false, backup: false,
     holdI: false, holdE: false, Paw: 5, Qm: 0, Qp: 0, volTrace: 0, co2: 0, ve: 0, co2max: 0, etco2: null, pet: 38,
-    cslope: 0.04, btype: 'VC', Prel: 0, trigAt: null, pmLP: 0, modeT: 0, b: newBreath(0, V, '時間', 'VC'),
+    cslope: 0.04, btype: 'VC', Prel: 0, trigAt: null, pmLP: 0, modeT: 0, b: newBreath(0, V, '時間', 'VC', pe(set)),
     hist: [], last: null, plimCount: 0, pplat: null, peepTotal: null, circuitOpen: false, offEnd: null, offStart: null, backupTrig: 0,
   };
 }
@@ -244,7 +246,7 @@ function startBreath(patient: PatientState, s: VentState, set: VentSettings, tri
     const rec: BreathRecord = {
       t: t0, end: t, interval, VTi: b.VTi * 1000, VTe: b.VTe * 1000, VTp: b.Vend - b.Vstart,
       PIP: b.PIP, Pmean: b.PawInt / interval, Ti: b.Ti, Te: interval - b.Ti, trig: b.trig, plim: b.plim, btype: b.btype,
-      PplatTrue: pel(L, b.Vend), autoPEEP: Math.max(0, pel(L, s.V) - pe(set)), EEP: s.Paw,
+      PplatTrue: pel(L, b.Vend), autoPEEP: Math.max(0, pel(L, s.V) - pe(set)), EEP: s.Paw, peepCmH2O: b.peepCmH2O,
     };
     s.last = rec;
     s.hist.push(rec);
@@ -259,7 +261,7 @@ function startBreath(patient: PatientState, s: VentState, set: VentSettings, tri
   s.trigAt = null;
   if (trig === '時間' || !s.backup) s.backupTrig = 0; // 時間トリガが挟まれば「連続」は途切れる
   if (type !== 'PS') s.lastMand = t;
-  s.b = newBreath(t, s.V, trig, type);
+  s.b = newBreath(t, s.V, trig, type, pe(set));
 }
 
 function toExp(s: VentState, set: VentSettings) {
@@ -306,6 +308,7 @@ function capno(patient: PatientState, s: VentState, Qp: number) {
 function step1(patient: PatientState, s: VentState, set: VentSettings) {
   const DT = K.dtS.value;
   const L = lungOf(patient), V = s.V, Pel = pel(L, V), pm = pmus(patient, s), b = s.b;
+  if (b.peepCmH2O !== pe(set)) b.peepCmH2O = null;
   s.pmLP += ((pm - s.pmLP) * DT) / K.servoTauS.value;
   let Paw: number, Qp: number, Qm: number;
   if (ventOff(s)) {
@@ -441,7 +444,8 @@ export function ventAlarms(s: VentState, set: VentSettings): Alarm[] {
     if (ms.f > set.fHiPerMin) a.push({ code: 'RR_HIGH', priority: 'medium', label: '呼吸回数上限' });
   }
   if (last && last.Ti > last.Te) a.push({ code: 'IE_INVERSE', priority: 'medium', label: 'I:E比 逆転' });
-  if (last && last.EEP < pe(set) - K.peepLowMarginCmH2O.value) a.push({ code: 'PEEP_LOW', priority: 'medium', label: 'PEEP圧低下' });
+  // PEEP を変えた後に始まった呼吸が終わるまでは判定しない。前の呼吸の圧を新しい設定と比べないため（教員判断 2026-12-23）
+  if (last && last.peepCmH2O === pe(set) && last.EEP < pe(set) - K.peepLowMarginCmH2O.value) a.push({ code: 'PEEP_LOW', priority: 'medium', label: 'PEEP圧低下' });
   const rb = recentBreaths(s, 4), sVi = rb.reduce((x, h) => x + h.VTi, 0), sVe = rb.reduce((x, h) => x + h.VTe, 0);
   if (sVi > K.leakMinVtiMl.value && sVe < sVi * K.leakRatio.value) a.push({ code: 'LEAK', priority: 'medium', label: 'リーク（VTe低下）' });
   const DP = s.pplat ? s.pplat.value - pe(set) : null;

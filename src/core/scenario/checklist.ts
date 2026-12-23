@@ -3,6 +3,7 @@ import type { EventType, LearningEvent } from '../bus/eventBus';
 /**
  * チェックリストの採点。学習ログのイベント列だけから決まる純関数（同じログなら同じ結果）。
  * 規則（教員判断 2026-12-23）: 確認（ack）の期限は、そのアラームが最初に出た時刻から数える。一度も出なければ対象外とし、満点からも除く。
+ * 避ける項目（avoid）は、その機器の設定を一度も変えていなければ対象外とする（何もしないことに点を与えない）。
  */
 export interface ChecklistItem { id: string; event: string; kind?: 'do' | 'avoid'; deadlineS?: number; recoveredBy?: string; points: number; why: string }
 export interface CheckResult { id: string; kind: 'do' | 'avoid'; status: 'hit' | 'miss' | 'na'; points: number; why: string }
@@ -48,7 +49,8 @@ export function assess(items: ChecklistItem[], events: LearningEvent[]): Assessm
       const raised = events.find((e) => e.eventType === 'device.alarm.raise' && `${String(e.payload.device)}.${String(e.payload.code)}` === c.subject);
       const inTime = found.some((e) => raised && e.tsRelMs - raised.tsRelMs <= (i.deadlineS ?? Infinity) * 1000);
       status = !raised ? 'na' : inTime ? 'hit' : 'miss';
-    } else status = (found.length > 0) === (kind === 'do') ? 'hit' : 'miss';
+    } else if (kind === 'avoid' && !events.some((e) => e.eventType === 'device.setting.change' && e.payload.device === c.subject.split('.')[0])) status = 'na';
+    else status = (found.length > 0) === (kind === 'do') ? 'hit' : 'miss';
     return { id: i.id, kind, status, points: i.points, why: i.why };
   });
   const sum = (s: CheckResult['status'][]) => results.filter((r) => s.includes(r.status)).reduce((n, r) => n + r.points, 0);

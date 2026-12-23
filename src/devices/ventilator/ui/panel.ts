@@ -59,6 +59,8 @@ export function mountVentilatorPanel(root: HTMLElement, session: Session): void 
 
   // ---- 患者と操作 ----
   const presetSel = el('select', { id: 'vent-preset' }, ...Object.keys(PATIENT_PRESETS).map((k) => el('option', { value: k, textContent: PRESET_LABELS[k] ?? k })));
+  // シナリオは患者を途中で変えるので、始めの患者の名前（正常肺など）を出し続けない（教員判断 2026-12-23）
+  const scenarioOption = el('option', { value: '', textContent: 'シナリオの患者', disabled: true });
   const modeSel = el('select', { id: 'vent-mode' }, ...(['VCV', 'PCV', 'PSV'] as const).map((m) => el('option', { value: m, textContent: m })));
   const vcBySel = el('select', { id: 'vent-vcBy' }, el('option', { value: 'Ti', textContent: '吸気時間' }), el('option', { value: 'flow', textContent: '吸気流量' }));
   const waveSel = el('select', { id: 'vent-wave' }, ...Object.entries(WAVE_LABELS).map(([k, t]) => el('option', { value: k, textContent: t })));
@@ -221,7 +223,8 @@ export function mountVentilatorPanel(root: HTMLElement, session: Session): void 
       const r = session.sim.patient.respiratory;
       spont = { spontaneousEffortCmH2O: r.spontaneousEffortCmH2O ?? 0, spontaneousRrPerMin: r.spontaneousRrPerMin ?? 0 };
       effort.input.value = String(spont.spontaneousEffortCmH2O); spontRate.input.value = String(spont.spontaneousRrPerMin);
-      presetSel.value = session.presetId;
+      if (session.inScenario) presetSel.prepend(scenarioOption); else scenarioOption.remove();
+      presetSel.value = session.inScenario ? '' : session.presetId;
       errorBox.replaceChildren();
       errorBox.removeAttribute('role');
       fillForm();

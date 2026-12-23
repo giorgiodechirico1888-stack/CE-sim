@@ -22,11 +22,16 @@ describe('採点（ards-peep-titration）', () => {
   it('アラームの確認は、発生から 30 秒ちょうどまで。一度も出なければ対象外で、満点からも除く', () => {
     expect(of([raise(100_000), ack(130_000), peep(8)])).toEqual(['hit', 'hit', 'hit', 8, 8]);
     expect(of([raise(100_000), ack(130_001), peep(8)])).toEqual(['miss', 'hit', 'hit', 6, 8]);
-    expect(of([raise(100_000)])).toEqual(['miss', 'miss', 'hit', 3, 8]);
     expect(of([peep(8)])).toEqual(['na', 'hit', 'hit', 6, 6]);
     // 2 回出ても期限は最初から数える。別の機器の同じコードは数えない
     expect(of([raise(10_000), raise(100_000), ack(110_000)])[0]).toBe('miss');
     expect(of([raise(10_000), ev('device.alarm.ack', 11_000, { device: 'ventilator', code: 'SPO2_LOW' })])[0]).toBe('miss');
+  });
+
+  it('避ける項目は、その機器の設定を一度も変えなければ対象外（教員判断 2026-12-23）', () => {
+    expect(of([raise(100_000), pplat(20)])).toEqual(['miss', 'miss', 'na', 0, 5]);
+    expect(of([])).toEqual(['na', 'miss', 'na', 0, 3]);
+    expect(of([ev('device.setting.change', 1, { device: 'monitor', key: 'limits.hr.high', to: 100 })])).toEqual(['na', 'miss', 'na', 0, 3]);
   });
 
   it('PEEP は 8 以上、プラトー圧は 30 超が境界。測れない値（null）は数えない', () => {

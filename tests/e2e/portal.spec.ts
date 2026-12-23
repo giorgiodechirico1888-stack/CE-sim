@@ -214,7 +214,7 @@ test('シナリオ: 教員モードで開始すると増悪して SpO2 が下が
   await page.locator('#vent-preset').selectOption('adult-copd'); // 前の患者や設定は引き継がない
   await start.click();
   await expect(status).toContainText('実行中: ARDS');
-  await expect(page.locator('#vent-preset')).toHaveValue('adult-normal');
+  await expect(page.locator('#vent-preset option:checked')).toHaveText('シナリオの患者');
   await expect(page.getByLabel(/^一回換気量 VT/)).toHaveValue('450'); // シナリオの初期設定
   await page.clock.runFor(10_000);
   await expect(elapsed).toHaveText(/^経過 0:(09|10)$/);
@@ -225,6 +225,7 @@ test('シナリオ: 教員モードで開始すると増悪して SpO2 が下が
   await stop.click();
   await expect(status).toHaveText('シナリオは実行していません。');
   await expect(stop).toBeDisabled();
+  await expect(page.locator('#vent-preset')).toHaveValue('adult-normal'); // 始める前の患者（COPD）には戻らない
   await expect(page.getByLabel(/^一回換気量 VT/)).toHaveValue('500'); // 機器も既定の設定に戻る
   await page.clock.runFor(1_000);
   expect(await spo2()).toBeGreaterThanOrEqual(98);
@@ -269,8 +270,10 @@ test('学習ログ: 演習を完走すると自己評価の後に結果が出て
   // 2 回目は患者の変更で中断する
   await page.getByRole('button', { name: 'シナリオを開始' }).click();
   await expect(page.locator('#scenario-status')).toContainText('実行中');
+  await expect(page.locator('#vent-preset option:checked')).toHaveText('シナリオの患者'); // 悪化しても「正常肺」と出さない
   await page.locator('#vent-preset').selectOption('adult-copd');
   await expect(page.locator('#scenario-status')).toHaveText('シナリオは実行していません。');
+  await expect(page.locator('#vent-preset option')).not.toContainText(['シナリオの患者']);
 
   await page.reload();
   await page.getByText('学習の記録').click();
