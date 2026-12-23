@@ -391,8 +391,11 @@ export function stepVentilatorN(patient: PatientState, state: VentState, set: Ve
   return s;
 }
 
+/** リークの判定に使う呼吸の数（画面の説明も同じ数で計算する） */
+export const LEAK_BREATHS = 4;
+
 /** 呼吸記録のうち直近 30 秒（最大 n 件）。VS recentBreaths() */
-function recentBreaths(s: VentState, n: number) {
+export function recentBreaths(s: VentState, n: number) {
   return s.hist.filter((h) => h.end > s.t - K.recentWindowS.value).slice(-n);
 }
 function breathSpan(s: VentState, recent: BreathRecord[]) {
@@ -446,7 +449,7 @@ export function ventAlarms(s: VentState, set: VentSettings): Alarm[] {
   if (last && last.Ti > last.Te) a.push({ code: 'IE_INVERSE', priority: 'medium', label: 'I:E比 逆転' });
   // PEEP を変えた後に始まった呼吸が終わるまでは判定しない。前の呼吸の圧を新しい設定と比べないため（教員判断 2026-12-23）
   if (last && last.peepCmH2O === pe(set) && last.EEP < pe(set) - K.peepLowMarginCmH2O.value) a.push({ code: 'PEEP_LOW', priority: 'medium', label: 'PEEP圧低下' });
-  const rb = recentBreaths(s, 4), sVi = rb.reduce((x, h) => x + h.VTi, 0), sVe = rb.reduce((x, h) => x + h.VTe, 0);
+  const rb = recentBreaths(s, LEAK_BREATHS), sVi = rb.reduce((x, h) => x + h.VTi, 0), sVe = rb.reduce((x, h) => x + h.VTe, 0);
   if (sVi > K.leakMinVtiMl.value && sVe < sVi * K.leakRatio.value) a.push({ code: 'LEAK', priority: 'medium', label: 'リーク（VTe低下）' });
   const DP = s.pplat ? s.pplat.value - pe(set) : null;
   if (s.pplat && s.pplat.value > K.pplatWarnCmH2O.value) a.push({ code: 'PPLAT_HIGH', priority: 'info', label: '圧損傷注意：プラトー圧 30超' });

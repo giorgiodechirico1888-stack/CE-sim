@@ -30,7 +30,7 @@ export function mountScenarioPanel(root: HTMLElement, session: Session, scenario
   const teacher = el('input', { type: 'checkbox', id: 'teacher-mode' });
   const sel = el('select', { id: 'scenario-select' }), start = el('button', { type: 'button', textContent: 'シナリオを開始' });
   const stop = el('button', { type: 'button', textContent: 'シナリオを終了' });
-  const status = el('p', { id: 'scenario-status' }), elapsed = el('p', { id: 'scenario-elapsed' }), goals = el('ul');
+  const status = el('p', { id: 'scenario-status' }), elapsed = el('p', { id: 'scenario-elapsed' }), goals = el('ul', { className: 'goals' });
   status.setAttribute('role', 'status');
   const error = el('p', { className: 'error' }), logError = el('p', { className: 'error', id: 'log-error' }), debrief = el('section', { id: 'debrief' });
   let view = new AbortController();
@@ -133,7 +133,8 @@ export function mountScenarioPanel(root: HTMLElement, session: Session, scenario
         el('ul', { id: 'results' }, ...a.results.map((r) => el('li', {}, el('strong', { textContent: `${STATUS[r.kind][r.status]}（${r.status === 'na' ? '採点なし' : `${r.status === 'hit' ? r.points : 0}/${r.points} 点`}）` }), ` ${r.why}`))),
         el('p', { className: 'note', textContent: '「対象外」は、アラームが一度も出なかった確認の項目と、人工呼吸器の設定を一度も変えなかったときの避ける項目で、満点からも除いています。採点は決めた規則による自動判定で、臨床能力の評価ではありません。' }),
         feedbackPanel({
-          provider: ollama, rules: ruleQuestions(a), closed: view.signal,
+          // 学生に使わせるかは教員が試してから決める（教員判断 2026-12-23）
+          provider: teacher.checked ? ollama : null, rules: ruleQuestions(a), closed: view.signal,
           prompt: () => feedbackPrompt(sc, a, a.results.map((r) => `${STATUS[r.kind][r.status]}: ${r.why}`), all),
           onRequest: (p) => { log.publish('ai.feedback.request', endMs, p); },
           onShown: (p) => { log.publish('ai.feedback.shown', endMs, p); },
@@ -200,10 +201,9 @@ export function mountScenarioPanel(root: HTMLElement, session: Session, scenario
 
   root.append(
     el('h2', { textContent: 'シナリオの実行' }),
-    el('label', {}, teacher, ' 教員モード（未承認のシナリオも選べる）'),
-    el('div', { className: 'vent-actions' }, sel, start, stop),
-    status, elapsed, goals, error,
-    el('p', { className: 'note', textContent: '未承認のシナリオは、医学的な内容の確認が済んでいません。患者を変更すると中断になります。「シナリオを終了」では、患者も機器も既定の状態に戻ります。' }),
+    el('div', { className: 'scenario-bar' }, sel, start, stop, status, elapsed, el('label', {}, teacher, ' 教員モード（未承認のシナリオも選べる）')),
+    goals, error,
+    el('p', { className: 'note', textContent: '未承認のシナリオは、医学的な内容の確認が済んでいません。患者を変更すると中断になります。「シナリオを終了」では、患者も機器も既定の状態に戻ります。病態の悪化は約 1 分に縮めています。設定を変えた後の SpO2 の回復も、実際より速い場合があります。' }),
     debrief, logError,
     el('details', {}, el('summary', { textContent: '学習の記録' }),
       el('p', {}, '匿名 ID: ', idText), records,
