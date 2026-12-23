@@ -314,3 +314,90 @@ test('学習ログ: 演習を完走すると自己評価の後に結果が出て
   }))).toBe(0); // 前の ID の記録も消える
   expect(external).toEqual([]);
 });
+
+test('AI の問いかけ: 既定では使わず、見せた全文だけを Ollama に渡し、失敗しても定型の問いかけが残る', async ({ page }) => {
+  const calls: { url: string; body: string | null }[] = [];
+  let ok = true;
+  const release: (() => void)[] = [];
+  let hold = false;
+  await page.route('http://localhost:11434/**', async (route) => {
+    calls.push({ url: route.request().url(), body: route.request().postData() });
+    const headers = { 'Access-Control-Allow-Origin': '*' };
+    if (route.request().url().endsWith('/api/tags')) { await route.fulfill({ headers, json: { models: [{ name: 'local' }, { name: 'x:cloud', remote_host: 'https://ollama.com' }] } }); return; }
+    if (hold) await new Promise<void>((r) => { release.push(r); });
+    await route.fulfill(ok ? { headers, json: { message: { content: JSON.stringify({ questions: ['<b>何</b>に気づきましたか？', 'PEEP を 99 にしますか？'] }) } } } : { headers, status: 500, body: '{}' }).catch(() => undefined);
+  });
+  page.on('dialog', (d) => { void d.accept(); });
+  await page.goto('/');
+  await page.getByLabel(/教員モード/).check();
+  const run = async () => {
+    await page.getByRole('button', { name: 'シナリオを開始' }).click();
+    await expect(page.locator('#scenario-status')).toContainText('実行中');
+    await page.getByRole('button', { name: 'シナリオを終了' }).click();
+    for (const t of await page.locator('#debrief textarea').all()) await t.fill('肺胞の虚脱');
+    await page.getByRole('button', { name: '提出して結果を見る' }).click();
+    await expect(page.locator('#rule-questions li')).toHaveCount(3);
+  };
+  await run();
+  expect(calls).toEqual([]); // 選ぶまで、確認の通信もしない
+
+  await page.getByLabel(/AI にも問いかけ/).check();
+  await expect(page.locator('#feedback select option')).toHaveText(['local']);
+  expect(calls.filter((c) => c.body)).toEqual([]); // 選んだだけでは記録を渡さない
+  const preview = await page.locator('#ai-preview').textContent(), id = await page.locator('#anon-id').textContent() ?? '';
+  expect(preview).toContain('肺胞の虚脱');
+  expect(preview).not.toContain(id);
+  const send = page.getByRole('button', { name: 'この内容を AI に渡す' }), status = page.locator('#ai-status');
+  await send.click();
+  await expect(page.locator('#ai-answer')).toContainText('AI 生成（local）');
+  await expect(page.locator('#ai-answer li')).toHaveText(['<b>何</b>に気づきましたか？']); // HTML として解釈しない。記録に無い数値の文は出さない
+  const sent = JSON.parse(calls.find((c) => c.body)?.body ?? '') as { messages: { content: string }[] };
+  expect(sent.messages.map((m) => m.content)).toEqual([preview]);
+
+  const save = async () => {
+    const [f] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'JSON で書き出す' }).click()]);
+    const parts: Buffer[] = [];
+    for await (const c of await f.createReadStream()) parts.push(c as Buffer);
+    return JSON.parse(Buffer.concat(parts).toString('utf-8')) as { eventType: string; payload: unknown }[];
+  };
+  await page.getByText('学習の記録', { exact: true }).click();
+  expect((await save()).filter((e) => e.eventType.startsWith('ai.'))).toMatchObject([
+    { eventType: 'ai.feedback.request', payload: { provider: 'ollama', model: 'local', prompt: preview } },
+    { eventType: 'ai.feedback.shown', payload: { provider: 'ollama', model: 'local', label: 'AI 生成', questions: ['<b>何</b>に気づきましたか？'] } },
+  ]);
+
+  // 待っている間に「やめる」と、返事を使わない
+  hold = true;
+  await send.click();
+  await expect.poll(() => release.length).toBe(1);
+  await page.getByRole('button', { name: 'やめる' }).click();
+  await expect(status).toContainText('中止しました');
+  await expect(page.locator('#ai-answer li')).toHaveCount(0);
+  await expect(send).toBeFocused();
+  release.pop()?.();
+  hold = false;
+
+  ok = false;
+  await send.click();
+  await expect(status).toContainText('AI の問いかけは表示できません');
+  await expect(page.locator('#rule-questions li')).toHaveCount(3);
+
+  // 返事を待つ間に記録を消したら、後から届いた返事を記録しない
+  ok = true; hold = true;
+  await send.click();
+  await expect.poll(() => release.length).toBe(1);
+  const other = await page.context().newPage(); // 別のタブで消しても、待っていた返事で記録が復活しない
+  other.on('dialog', (d) => { void d.accept(); });
+  await other.goto('/');
+  await other.getByText('学習の記録', { exact: true }).click();
+  await other.getByRole('button', { name: '記録をすべて消す' }).click();
+  await expect(page.locator('#feedback')).toHaveCount(0);
+  await expect(page.locator('#records li')).toHaveText(['記録はありません']);
+  await other.close();
+  release[0]?.();
+  hold = false;
+  await run();
+  const types = (await save()).map((e) => e.eventType);
+  expect(types).toContain('debrief.view');
+  expect(types.filter((t) => t.startsWith('ai.'))).toEqual([]);
+});

@@ -1,9 +1,12 @@
 import { version as appVersion } from '../../package.json';
+import { ollama } from '../ai/ollama';
 import { createEventBus, type EventBus, type LearningEvent } from '../core/bus/eventBus';
 import { assess, checkChecklist, type ChecklistItem } from '../core/scenario/checklist';
 import type { TimelineEvent } from '../core/scenario/runner';
 import { ANON_ID_KEY, currentAnonId, newAnonId, randomChars } from '../learning/anonId';
+import { feedbackPrompt, ruleQuestions } from '../learning/feedback';
 import { LogStore, toCsv } from '../learning/logStore';
+import { feedbackPanel } from './feedbackPanel';
 import type { Session } from './session';
 import { el, update } from './widgets';
 
@@ -14,6 +17,7 @@ export interface RunnableScenario {
 }
 
 const STATUS = { do: { hit: '達成', miss: '未達成', na: '対象外' }, avoid: { hit: '避けられた', miss: '避けられなかった', na: '対象外' } } as const;
+const CLEARED_KEY = 'ce-sim.cleared'; // 別のタブに「記録をすべて消した」ことを伝える
 const PRIVACY = '氏名、学籍番号、患者さんの情報など、個人がわかることは書かないでください。';
 
 /** シナリオの開始・終了、振り返り、記録の管理（Phase 4） */
@@ -29,6 +33,8 @@ export function mountScenarioPanel(root: HTMLElement, session: Session, scenario
   const status = el('p', { id: 'scenario-status' }), elapsed = el('p', { id: 'scenario-elapsed' }), goals = el('ul');
   status.setAttribute('role', 'status');
   const error = el('p', { className: 'error' }), logError = el('p', { className: 'error', id: 'log-error' }), debrief = el('section', { id: 'debrief' });
+  let view = new AbortController();
+  const closeDebrief = () => { view.abort(); view = new AbortController(); debrief.replaceChildren(); };
   const clearError = () => { error.textContent = ''; error.removeAttribute('role'); };
   const showError = (box: HTMLElement, text: string) => { box.setAttribute('role', 'alert'); box.textContent = text; };
   const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -82,7 +88,7 @@ export function mountScenarioPanel(root: HTMLElement, session: Session, scenario
         next.subscribe((e) => { log.push(e); store.add(e); });
         next.publish('session.start', 0);
         running = sc; bus = next; events = log; session.bus = next;
-        debrief.replaceChildren();
+        closeDebrief();
         clearError();
       } catch (e) {
         showError(error, `シナリオを開始できません: ${message(e)}`);
@@ -126,6 +132,12 @@ export function mountScenarioPanel(root: HTMLElement, session: Session, scenario
         el('h3', { textContent: `結果: ${a.score} / ${a.max} 点` }),
         el('ul', { id: 'results' }, ...a.results.map((r) => el('li', {}, el('strong', { textContent: `${STATUS[r.kind][r.status]}（${r.status === 'na' ? '採点なし' : `${r.status === 'hit' ? r.points : 0}/${r.points} 点`}）` }), ` ${r.why}`))),
         el('p', { className: 'note', textContent: '「対象外」は、対応するアラームが一度も出なかった項目で、満点からも除いています。採点は決めた規則による自動判定で、臨床能力の評価ではありません。' }),
+        feedbackPanel({
+          provider: ollama, rules: ruleQuestions(a), closed: view.signal,
+          prompt: () => feedbackPrompt(sc, a, a.results.map((r) => `${STATUS[r.kind][r.status]}: ${r.why}`), all),
+          onRequest: (p) => { log.publish('ai.feedback.request', endMs, p); },
+          onShown: (p) => { log.publish('ai.feedback.shown', endMs, p); },
+        }),
         next,
       );
       void showRecords();
@@ -137,10 +149,13 @@ export function mountScenarioPanel(root: HTMLElement, session: Session, scenario
     const id = currentAnonId();
     if (running || id === anonId) return;
     anonId = id;
-    debrief.replaceChildren();
+    closeDebrief();
     void showRecords();
   };
-  addEventListener('storage', (e) => { if (e.key === ANON_ID_KEY) followId(); });
+  addEventListener('storage', (e) => {
+    if (e.key === ANON_ID_KEY) followId();
+    if (e.key === CLEARED_KEY) { closeDebrief(); void showRecords(); }
+  });
 
   // ---- 記録 ----
   const idText = el('strong', { id: 'anon-id' }), records = el('ul', { id: 'records' });
@@ -173,12 +188,13 @@ export function mountScenarioPanel(root: HTMLElement, session: Session, scenario
   renewBtn.addEventListener('click', () => {
     if (!confirm(`ID ${anonId} の記録は端末に残りますが、この画面からは見られなくなります。必要なら先に書き出してください。新しい ID で始めますか？`)) return;
     anonId = newAnonId();
-    debrief.replaceChildren();
+    closeDebrief();
     void showRecords();
   });
   clearBtn.addEventListener('click', () => {
     if (!confirm('この端末のブラウザにある、すべての ID の記録を消します。元に戻せません。消しますか？')) return;
-    debrief.replaceChildren(); // 消した後に振り返りだけが記録されるのを防ぐ
+    closeDebrief(); // 消した後に振り返りや AI の文だけが記録されるのを防ぐ
+    try { localStorage.setItem(CLEARED_KEY, randomChars(8)); } catch { /* 保存できない設定のブラウザでは、別のタブに伝わらない */ }
     void store.clear().catch((e: unknown) => { showError(logError, `記録を消せませんでした: ${message(e)}`); }).then(showRecords);
   });
 
@@ -192,7 +208,7 @@ export function mountScenarioPanel(root: HTMLElement, session: Session, scenario
     el('details', {}, el('summary', { textContent: '学習の記録' }),
       el('p', {}, '匿名 ID: ', idText), records,
       el('div', { className: 'vent-actions' }, download('JSON', 'application/json', (es) => JSON.stringify(es, null, 2)), download('CSV', 'text/csv', toCsv), renewBtn, clearBtn),
-      el('p', { className: 'note', textContent: 'シナリオの実行中に、設定の変更、アラームの発生・確認・解除、患者の値（1 秒ごと）、採点、振り返りの文を、このブラウザの中だけに保存します。外部には送りません。氏名、学籍番号、日付、時刻は記録しません。共用のパソコンでは、始める前に「新しい ID で始める」を押してください。' }),
+      el('p', { className: 'note', textContent: 'シナリオの実行中に、設定の変更、アラームの発生・確認・解除、患者の値（1 秒ごと）、採点、振り返りの文、AI を使ったときに渡した内容と AI の文を、このブラウザの中だけに保存します。外部には送りません。AI は、選んだときだけ、このパソコンの Ollama を使います。氏名、学籍番号、日付、時刻は記録しません。共用のパソコンでは、始める前に「新しい ID で始める」を押してください。' }),
     ),
   );
   refresh();
