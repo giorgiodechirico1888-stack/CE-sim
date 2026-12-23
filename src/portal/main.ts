@@ -5,8 +5,10 @@ import monitor, { DEFAULT_MONITOR_SETTINGS } from '../devices/monitor/engine';
 import { mountMonitorPanel } from '../devices/monitor/ui/panel';
 import ventilator, { DEFAULT_SETTINGS, type VentState } from '../devices/ventilator/engine';
 import { mountVentilatorPanel } from '../devices/ventilator/ui/panel';
+import { mountBedPanel } from './bedPanel';
 import { mountScenarioPanel, type RunnableScenario } from './scenarioPanel';
 import { Session } from './session';
+import { el } from './widgets';
 
 // レジストリの内容と検証結果、同じ患者につないだ人工呼吸器とモニタのパネルを表示するシェル
 const app = document.querySelector<HTMLElement>('#app');
@@ -20,22 +22,10 @@ const row = (cells: string[]) => {
   return tr;
 };
 
-const section = (title: string, head: string[], rows: string[][]) => {
-  const h = Object.assign(document.createElement('h2'), { textContent: title });
-  const table = document.createElement('table');
-  const thead = document.createElement('tr');
-  for (const c of head) thead.append(Object.assign(document.createElement('th'), { textContent: c }));
-  table.append(thead, ...rows.map(row));
-  app.append(h, table);
+const table = (title: string, head: string[], rows: string[][]) => {
+  const thead = el('tr', {}, ...head.map((c) => el('th', { textContent: c })));
+  return el('div', {}, el('h3', { textContent: title }), el('table', {}, thead, ...rows.map(row)));
 };
-
-section('機器', ['ID', '状態', '移植元'], reg.devices.map((d) => [
-  d.id,
-  d.enabled ? '有効' : '準備中',
-  (reg.manifests[d.manifest] as { origin?: string } | undefined)?.origin ?? '—',
-]));
-
-section('シナリオ', ['ID', '必要な機器', '承認状態'], reg.scenarios.map((s) => [s.id, s.requires.join(', '), s.status]));
 
 if (errors.length) {
   const ul = Object.assign(document.createElement('ul'), { className: 'error', role: 'alert' });
@@ -56,14 +46,16 @@ const session = new Session('adult-normal', (patient) => [
     'ventilator.pplatCmH2O': v.circuitOpen ? null : v.last?.PplatTrue ?? null,
   };
 });
-const mount = (id: string, panel: (root: HTMLElement, s: Session) => void) => {
-  const root = Object.assign(document.createElement('section'), { id });
-  app.append(root);
-  panel(root, session);
-};
+const box = (id: string, className: string) => el('section', { id, className });
+const scenarioRoot = box('scenario', 'card'), bed = box('bed', 'card'), monitorRoot = box('monitor', 'device'), ventRoot = box('ventilator', 'device');
+app.append(scenarioRoot, bed, el('div', { className: 'devices' }, monitorRoot, ventRoot));
 // レジストリの検証に通らないシナリオは実行させない
 const scenarios = errors.length ? [] : reg.scenarios.map((s) => reg.scenarioFiles[s.file] as RunnableScenario);
-mount('scenario', (root, s) => { mountScenarioPanel(root, s, scenarios, { ventilator: DEFAULT_SETTINGS, monitor: DEFAULT_MONITOR_SETTINGS }); });
-mount('monitor', mountMonitorPanel);
-mount('ventilator', mountVentilatorPanel);
+mountScenarioPanel(scenarioRoot, session, scenarios, { ventilator: DEFAULT_SETTINGS, monitor: DEFAULT_MONITOR_SETTINGS });
+mountBedPanel(bed, session);
+mountMonitorPanel(monitorRoot, session);
+mountVentilatorPanel(ventRoot, session, bed);
+app.append(el('details', { id: 'about', className: 'card' }, el('summary', { textContent: 'このシステムの機器とシナリオの一覧' }),
+  table('機器', ['ID', '状態', '移植元'], reg.devices.map((d) => [d.id, d.enabled ? '有効' : '準備中', (reg.manifests[d.manifest] as { origin?: string } | undefined)?.origin ?? '—'])),
+  table('シナリオ', ['ID', '必要な機器', '承認状態'], reg.scenarios.map((x) => [x.id, x.requires.join(', '), x.status]))));
 session.start();

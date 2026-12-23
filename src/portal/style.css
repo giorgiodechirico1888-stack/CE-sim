@@ -1,0 +1,160 @@
+/* 部屋は明るく、機器の画面は暗く。実在の機種の意匠には似せない */
+:root { --ink: #1e293b; --muted: #475569; --line: #cbd5e1; --screen: #0b1220; --screen-line: #24324a; --screen-text: #dbe4f0; --screen-muted: #a3b3c9;
+  --high: #dc2626; --medium: #facc15; --info: #38bdf8; --accent: #0369a1; --select: #fde047; }
+* { box-sizing: border-box; }
+body { margin: 0; font-family: system-ui, 'Yu Gothic UI', 'Hiragino Sans', sans-serif; line-height: 1.5; color: var(--ink); background: #dde5ec; }
+h1, h2, h3 { line-height: 1.3; margin: 0; }
+h2 { font-size: 1rem; }
+h3 { font-size: .85rem; color: var(--muted); margin-top: .75rem; }
+button, input, select, textarea { font: inherit; }
+button { cursor: pointer; border: 1px solid #94a3b8; border-radius: 6px; background: #fff; color: var(--ink); padding: .4rem .8rem; }
+button:hover:not(:disabled) { background: #f1f5f9; }
+button:disabled { cursor: default; opacity: .5; }
+:focus-visible { outline: 3px solid #2563eb; outline-offset: 2px; }
+.screen :focus-visible { outline-color: var(--select); }
+summary { cursor: pointer; }
+table { border-collapse: collapse; }
+th, td { border-bottom: 1px solid var(--line); padding: .25rem .6rem; text-align: left; }
+.error { color: #b91c1c; }
+.error:empty { display: none; }
+.note { font-size: .8rem; color: var(--muted); margin: .5rem 0; }
+
+.topbar { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem 1.25rem; padding: .6rem 1rem; background: #1e293b; color: #fff; }
+.topbar h1 { font-size: 1.05rem; }
+.disclaimer { margin: 0; font-size: .85rem; color: #fde68a; }
+#app { display: grid; grid-template-columns: 20rem minmax(0, 1fr); gap: 1rem; padding: 1rem; max-width: 100rem; margin: 0 auto; align-items: start; }
+#scenario, #about, #app > .error { grid-column: 1 / -1; }
+.devices { display: grid; gap: 1rem; min-width: 0; }
+.card { background: #fff; border-radius: 12px; padding: .9rem 1rem; box-shadow: 0 1px 3px rgb(15 23 42 / .18); min-width: 0; }
+
+/* シナリオ */
+#scenario-select { max-width: 100%; padding: .4rem; }
+.scenario-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; }
+#scenario-status, #scenario-elapsed { margin: 0; }
+#scenario-elapsed { font-size: 1.25rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+#scenario ul.goals { margin: .3rem 0 0; padding-left: 1.2rem; display: flex; flex-wrap: wrap; gap: 0 2.2rem; }
+#scenario .note { margin: .3rem 0; }
+.vent-alarms { align-items: center; }
+.vent-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin: .5rem 0; }
+.question { display: block; margin: .5rem 0; }
+.question textarea { display: block; width: 100%; max-width: 40rem; }
+#ai-preview { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 16rem; overflow: auto; border: 1px solid; padding: .5rem; font: inherit; font-size: .85rem; }
+
+/* 患者。機器を操作している間も、何が起きているかを見えるようにしておく */
+@media (min-width: 68.01rem) { #bed { position: sticky; top: .5rem; max-height: calc(100vh - 1rem); overflow: auto; } }
+.scene svg { width: 100%; display: block; margin-top: .5rem; }
+.scene-label { font-size: 12px; font-weight: 700; fill: #1e293b; }
+.lamp { fill: #22c55e; }
+[data-alarm='high'] .lamp { fill: var(--high); animation: blink .6s steps(2, jump-none) infinite; }
+[data-alarm='medium'] .lamp { fill: #f59e0b; animation: blink 1.2s steps(2, jump-none) infinite; }
+[data-alarm='low'] .lamp, [data-alarm='info'] .lamp { fill: var(--info); }
+.scene-state { margin: .4rem 0 0; font-size: .85rem; }
+#now-list, #action-list { list-style: none; margin: .3rem 0 0; padding: 0; display: grid; gap: .35rem; }
+#now-list li { border-left: 5px solid var(--info); background: #f1f5f9; padding: .35rem .6rem; border-radius: 4px; }
+#now-list li span { display: block; font-size: .85rem; }
+#now-list li.now-high { border-color: var(--high); background: #fee2e2; }
+#now-list li.now-medium { border-color: #eab308; background: #fef9c3; }
+#now-list li.now-none, #action-list li.now-none { border: 0; background: none; padding: 0; color: var(--muted); font-size: .85rem; }
+#action-list { font-size: .85rem; }
+#action-list time { font-variant-numeric: tabular-nums; color: var(--muted); }
+#patient-values { margin: .3rem 0 0; font-size: .85rem; }
+#patient-values div { display: flex; justify-content: space-between; }
+#patient-values dd { margin: 0; font-variant-numeric: tabular-nums; }
+
+/* 機器の筐体と画面 */
+.device { background: linear-gradient(#f3f5f7, #d5dbe1); border: 1px solid #aab4bf; border-radius: 16px; padding: .7rem .9rem .9rem; box-shadow: 0 6px 16px rgb(15 23 42 / .25), inset 0 1px 0 #fff; min-width: 0; }
+.device-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; margin-bottom: .5rem; }
+.screen { background: var(--screen); color: var(--screen-text); border: 6px solid #1c2636; border-radius: 10px; padding: .5rem; min-width: 0; }
+.waves { display: block; width: 100%; height: 100%; }
+.wave-box { min-width: 0; height: var(--h); }
+.device > details { margin-top: .6rem; }
+.vent-alarms { list-style: none; display: flex; flex-wrap: wrap; gap: .3rem; margin: 0 0 .4rem; padding: 0; min-height: 1.7rem; font-size: .9rem; }
+.vent-alarms li { padding: .1rem .6rem; border-radius: 4px; color: var(--screen-muted); }
+.vent-alarms li.alarm-high { background: var(--high); color: #fff; font-weight: 700; }
+.vent-alarms li.alarm-medium { background: var(--medium); color: #1c1917; font-weight: 700; }
+.vent-alarms li.alarm-low, .vent-alarms li.alarm-info { background: #0c4a6e; color: #e0f2fe; }
+.vent-alarms li.acked::after { content: '（確認済み）'; font-weight: normal; }
+@keyframes blink { 50% { opacity: .35; } }
+@keyframes flash { 50% { background: transparent; outline-color: transparent; } }
+.in-alarm-high { background: #7f1d1d; animation: flash 1s steps(2, jump-none) infinite; outline: 2px solid var(--high); }
+.in-alarm-medium { background: #713f12; animation: flash 2s steps(2, jump-none) infinite; outline: 2px solid var(--medium); }
+.in-alarm-low, .in-alarm-info { outline: 2px solid var(--info); }
+.in-alarm-high.acked, .in-alarm-medium.acked { animation: none; }
+.mon-tiles > .in-alarm-high, .mon-tiles > .in-alarm-medium { color: #fff !important; }
+.vent-numerics > .in-alarm-high dt, .vent-numerics > .in-alarm-medium dt { color: #fff; }
+@media (prefers-reduced-motion: reduce) { .lamp, .in-alarm-high, .in-alarm-medium { animation: none !important; } }
+
+/* モニタ */
+.mon-screen { display: grid; grid-template-columns: minmax(0, 1fr) 19rem; gap: .4rem .5rem; --h: 12.5rem; }
+.mon-screen > .vent-alarms { grid-column: 1 / -1; margin: 0; }
+.mon-tiles { margin: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: .35rem; align-content: start; }
+.mon-tiles > div { padding: .15rem .4rem; border-radius: 4px; border: 1px solid var(--screen-line); }
+.mon-tiles > div.wide { grid-column: span 2; }
+.mon-tiles dt { font-size: .75rem; }
+.mon-tiles dd { margin: 0; font-size: .75rem; font-variant-numeric: tabular-nums; }
+.mon-tiles .mon-limit { opacity: .9; }
+.mon-value { font-size: 1.7rem; font-weight: 700; line-height: 1.05; }
+.mon-limits input[type='number'] { width: 5rem; }
+
+/* 人工呼吸器 */
+.vent-body { display: grid; grid-template-columns: minmax(0, 1fr) 11.5rem; grid-template-rows: auto 1fr; gap: .45rem .9rem; }
+.vent-screen { grid-row: 1 / -1; }
+.vent-screen { display: grid; grid-template-columns: minmax(0, 1fr) 13rem; gap: .4rem .5rem; --h: 14.5rem; }
+.vent-screen > .vent-alarms, .vent-modes, .vent-tiles { grid-column: 1 / -1; margin: 0; }
+.vent-modes { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
+.vent-modes button, .vent-tile { background: #16233a; color: var(--screen-text); border-color: #3b4d6b; }
+.vent-modes button:hover:not(:disabled), .vent-tile:hover:not(:disabled) { background: #22345a; }
+.vent-modes button[aria-pressed='true'] { background: #dbe4f0; color: #0b1220; font-weight: 700; }
+.vent-modes button.pending, .vent-tile.pending { border: 2px dashed var(--select); }
+.vent-tile.pending[aria-pressed='true'] { border-color: #1c1917; }
+.vent-numerics { margin: 0; display: grid; grid-template-columns: 1fr; gap: .2rem; align-content: start; }
+.vent-numerics > div { display: flex; align-items: baseline; justify-content: space-between; gap: .4rem; padding: 0 .4rem; border-radius: 4px; border-bottom: 1px solid var(--screen-line); }
+.vent-numerics dt { font-size: .72rem; color: var(--screen-muted); }
+.vent-numerics dd { margin: 0; font-weight: 700; font-size: 1.05rem; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.vent-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(6.2rem, 1fr)); gap: .35rem; }
+.vent-tile { display: grid; padding: .35rem .3rem; text-align: center; line-height: 1.2; }
+.vent-tile[hidden] { display: none; }
+.vent-tile span { font-size: .75rem; color: var(--screen-muted); }
+.vent-tile strong { font-size: 1.35rem; font-variant-numeric: tabular-nums; }
+.vent-tile[aria-pressed='true'] { background: var(--select); border-color: var(--select); }
+.vent-tile[aria-pressed='true'], .vent-tile[aria-pressed='true'] span { color: #1c1917; }
+.vent-tile[aria-pressed='true']:hover { background: #facc15; }
+.vent-keys { display: grid; gap: .45rem; align-content: start; justify-items: stretch; text-align: center; }
+/* 高さを固定する。行が増えると、回している最中のダイヤルが動いてしまう */
+.dial-read { height: 6.6rem; overflow: hidden; background: var(--screen); color: var(--screen-text); border-radius: 8px; padding: .4rem; font-size: .8rem; display: grid; align-content: center; }
+.dial-read strong { font-size: 1.35rem; color: var(--select); font-variant-numeric: tabular-nums; }
+.dial-read small { color: var(--screen-muted); }
+.dial-row { display: flex; align-items: center; justify-content: space-between; gap: .3rem; }
+.dial-row button { width: 2.3rem; height: 2.3rem; padding: 0; font-size: 1.2rem; font-weight: 700; border-radius: 50%; }
+.dial { width: 5.4rem; height: 5.4rem; border-radius: 50%; position: relative; cursor: grab; touch-action: none; user-select: none;
+  background: radial-gradient(circle at 35% 30%, #fdfdfd, #b6c0ca 60%, #8793a0); border: 2px solid #6b7784; box-shadow: 0 4px 8px rgb(15 23 42 / .35), inset 0 0 0 7px rgb(255 255 255 / .25); }
+.dial:active { cursor: grabbing; box-shadow: 0 1px 3px rgb(15 23 42 / .4), inset 0 0 0 7px rgb(255 255 255 / .25); }
+.dial[aria-disabled='true'] { opacity: .55; cursor: default; }
+.dial-mark { position: absolute; inset: 0; border-radius: 50%; }
+.dial-mark::after { content: ''; position: absolute; left: calc(50% - 3px); top: 9px; width: 6px; height: 16px; border-radius: 3px; background: #1e293b; }
+.key-confirm { background: #15803d; border-color: #14532d; color: #fff; font-weight: 700; padding: .55rem; }
+.key-confirm:hover:not(:disabled) { background: #166534; }
+.key-confirm:disabled { background: #e2e8f0; border-color: #94a3b8; color: var(--ink); }
+.key-ack { border-color: #b45309; }
+.vent-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); gap: 1rem; margin: .5rem 0; }
+fieldset { border: 1px solid var(--line); border-radius: 8px; min-width: 0; }
+.vent-field { display: flex; justify-content: space-between; gap: .5rem; margin: .25rem 0; font-size: .9rem; }
+.vent-field[hidden], .vent-field small[hidden] { display: none; }
+.vent-field input { width: 5.5rem; flex: none; }
+.vent-field select { max-width: 11rem; }
+.vent-field small { display: block; font-size: .7rem; }
+.vent-backup { color: #1d4ed8; }
+.spec-ok { color: #047857; }
+.spec-todo { color: #92400e; }
+
+@media (max-width: 68rem) { #app { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 44rem) {
+  #app { padding: .5rem; }
+  .device { padding: .5rem; border-radius: 12px; }
+  .mon-screen, .vent-screen, .vent-body { grid-template-columns: minmax(0, 1fr); --h: 13rem; }
+  .vent-numerics { grid-template-columns: 1fr 1fr; }
+  .mon-tiles { grid-template-columns: 1fr 1fr; }
+  /* 設定を選んだとき、ダイヤルが画面の外にならないよう下端に留める */
+  .vent-screen { grid-row: auto; }
+  .dial-group { position: sticky; bottom: 0; z-index: 1; grid-template-columns: 1fr 1fr; align-items: center; background: #d5dbe1; padding: .5rem 0; }
+}

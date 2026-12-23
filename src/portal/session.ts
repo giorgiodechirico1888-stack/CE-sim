@@ -23,6 +23,7 @@ export interface Panel {
 const MAX_FRAME_MS = 250; // タブが裏に回った後の追いつき計算を抑える
 
 const VITAL_EVERY_MS = 1000;
+const MAX_NOTES = 5;
 
 /** 変わった設定だけを [項目, 前, 後] で返す。入れ子は limits.hr.low の形 */
 function changes(from: unknown, to: unknown, path = ''): [string, unknown, unknown][] {
@@ -37,6 +38,10 @@ export class Session {
   bus: EventBus | null = null;
   /** 確認済みのアラーム（機器:コード）。解除されたら消える */
   readonly acked = new Set<string>();
+  /** 直前の操作（新しい順）。画面に見せるだけで、学習ログには入らない */
+  notes: { tMs: number; text: string }[] = [];
+  /** 機器ごとに、アラームの原因になった値と限界を文で返す */
+  readonly explain = new Map<string, (code: string) => string>();
   private scenario: ScenarioRun | null = null;
 
   constructor(public presetId: string, devices: (patient: PatientState) => DeviceSlot[], private vitals: (sim: Simulation) => Record<string, number | null>) {
@@ -60,6 +65,10 @@ export class Session {
     for (const [key, from, to] of changes(before, this.slot(id).settings)) this.bus?.publish('device.setting.change', this.sim.tMs, { device: id, key, from, to });
   }
 
+  note(text: string): void {
+    this.notes = [{ tMs: this.sim.tMs, text }, ...this.notes].slice(0, MAX_NOTES);
+  }
+
   /** 出ているアラームをまとめて確認済みにする */
   acknowledge(id: string): void {
     for (const { code } of this.slot(id).alarms) {
@@ -80,6 +89,7 @@ export class Session {
     this.scenario = scenario;
     this.presetId = presetId;
     this.acked.clear();
+    this.notes = [];
     for (const p of this.panels) p.onRestart();
   }
 

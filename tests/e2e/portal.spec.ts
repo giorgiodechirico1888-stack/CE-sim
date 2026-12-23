@@ -1,8 +1,18 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import { readFileSync } from 'node:fs';
 
 const checkLearningEvent = new Ajv2020({ validateFormats: false }).compile(JSON.parse(readFileSync('schemas/learning-event.schema.json', 'utf-8')) as object);
+
+/** 全項目の入力欄は折りたたんである。開いてから使う */
+const openAll = (page: Page) => page.getByText('すべての設定とアラーム設定').click();
+
+/** 長い時間を進める。計算と数値の表示はそのままで、時間のかかる波形の描画だけを隠す */
+async function advance(page: Page, ms: number): Promise<void> {
+  const hide = await page.addStyleTag({ content: '.waves { display: none !important; }' });
+  await page.clock.runFor(ms);
+  await hide.evaluate((e) => { (e as Element).remove(); });
+}
 
 test('ポータルが起動し、レジストリの機器とシナリオを表示する', async ({ page }) => {
   const consoleErrors: string[] = [];
@@ -11,6 +21,7 @@ test('ポータルが起動し、レジストリの機器とシナリオを表�
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'CE-sim 統合医療機器シミュレータ' })).toBeVisible();
   await expect(page.getByText('教育用モデルです')).toBeVisible();
+  await page.getByText('このシステムの機器とシナリオの一覧').click();
   await expect(page.getByRole('cell', { name: 'ventilator', exact: true })).toBeVisible();
   await expect(page.getByRole('cell', { name: 'monitor', exact: true })).toBeVisible();
   await expect(page.getByRole('cell', { name: 'ards-peep-titration' })).toBeVisible();
@@ -20,6 +31,7 @@ test('ポータルが起動し、レジストリの機器とシナリオを表�
 
 test('人工呼吸器: 波形と測定値が動き、設定変更・不正値の拒否・回路開放のアラームが画面に出る', async ({ page }) => {
   await page.goto('/');
+  await openAll(page);
   const nums = page.locator('#vent-numerics'), alarms = page.locator('#vent-alarms');
   const value = (label: string) => nums.locator(`dt:text-is("${label}") + dd`);
   await expect(value('呼気一回換気量 VTe')).toHaveText(/^(49|50)\d mL$/);
@@ -57,6 +69,7 @@ test('人工呼吸器: 波形と測定値が動き、設定変更・不正値の
 test('PSV: 選ぶと自発呼吸が入り支えられる。自発呼吸を止めるとバックアップに移り、再開すると戻る', async ({ page }) => {
   test.setTimeout(60_000);
   await page.goto('/');
+  await openAll(page);
   const alarms = page.locator('#vent-alarms'), effort = page.getByLabel(/自発呼吸の吸気努力/);
   await expect(page.getByText('バックアップ換気用').first()).toBeHidden();
   await page.getByLabel('換気モード').selectOption('PSV');
@@ -79,26 +92,28 @@ test('人工呼吸器: 回路開放で無呼吸アラームと SpO2 低下、再
   test.setTimeout(90_000);
   await page.clock.install(); // 脱飽和と回復に 1 分以上かかるので、画面の時計を進める
   await page.goto('/');
+  await openAll(page);
   const alarms = page.locator('#vent-alarms');
-  const spo2 = async () => parseFloat(await page.locator('#vent-numerics dt:text-is("SpO2（患者）") + dd').innerText());
+  const spo2 = async () => parseFloat(await page.locator('#patient-values dt:text-is("SpO2（患者）") + dd').innerText());
   await page.getByLabel('FiO2 [%]').fill('21'); // 酸素の貯えが少ない条件で確かめる
   await page.getByRole('button', { name: '設定を適用' }).click();
-  await page.clock.runFor(120_000); // FiO2 変更後の値に落ち着かせる
+  await advance(page, 120_000); // FiO2 変更後の値に落ち着かせる
   expect(await spo2()).toBeGreaterThanOrEqual(96);
 
   await page.getByRole('button', { name: '回路を開放' }).click();
-  await page.clock.runFor(15_000);
+  await advance(page, 15_000);
   await expect(alarms.locator('li.alarm-high').filter({ hasText: /^無呼吸$/ })).toBeVisible();
-  await page.clock.runFor(45_000);
+  await advance(page, 45_000);
   expect(await spo2()).toBeLessThan(90); // MR-009: 室内気で約 1 分
   await page.getByRole('button', { name: '回路を接続' }).click();
-  await page.clock.runFor(60_000);
+  await advance(page, 60_000);
   await expect(alarms).toHaveText('アラームなし');
   expect(await spo2()).toBeGreaterThanOrEqual(95);
 });
 
 test('人工呼吸器: モードを切り替えると入力項目と換気が変わり、PSV のバックアップは解除ボタンで止まる', async ({ page }) => {
   await page.goto('/');
+  await openAll(page);
   const mode = page.getByLabel('換気モード'), apply = page.getByRole('button', { name: '設定を適用' });
   const pinsp = page.getByLabel(/^吸気圧 Pinsp/), vt = page.getByLabel(/^一回換気量 VT/), ps = page.getByLabel(/^プレッシャーサポート/);
   await expect(vt).toBeVisible();
@@ -126,6 +141,7 @@ test('人工呼吸器: モードを切り替えると入力項目と換気が変
 
 test('人工呼吸器: 空欄は未入力として拒否し、大きな換気量でも波形の頭が切れない', async ({ page }) => {
   await page.goto('/');
+  await openAll(page);
   const vt = page.getByLabel(/^一回換気量 VT/), apply = page.getByRole('button', { name: '設定を適用' });
   await vt.fill('');
   await apply.click();
@@ -152,21 +168,22 @@ test('モニタ: 人工呼吸器と同じ患者を表示し、回路開放でア
   const alarms = page.locator('#mon-alarms');
   const value = (label: string) => page.locator(`#mon-numerics dt:text-is("${label}") + dd`);
   const wave = () => page.locator('#mon-waves').evaluate((c) => (c as HTMLCanvasElement).toDataURL());
-  await page.clock.runFor(20_000);
+  await advance(page, 20_000);
+  await page.clock.runFor(200); // 隠していた波形を描き直させる
   const before = await wave();
   await page.clock.runFor(1_000);
   expect(await wave()).not.toBe(before);
   await expect(alarms).toHaveText('アラームなし');
   await expect(value('呼吸数')).toHaveText('15 /min');
-  const spo2 = await page.locator('#vent-numerics dt:text-is("SpO2（患者）") + dd').innerText();
+  const spo2 = await page.locator('#patient-values dt:text-is("SpO2（患者）") + dd').innerText();
   await expect(value('SpO2')).toHaveText(spo2);
 
   await page.getByRole('button', { name: '回路を開放' }).click();
-  await page.clock.runFor(22_000);
+  await advance(page, 22_000);
   await expect(alarms.locator('li.alarm-high')).toHaveText('無呼吸');
   await expect(value('呼吸数')).toHaveText('0 /min');
   await page.getByRole('button', { name: '回路を接続' }).click();
-  await page.clock.runFor(30_000);
+  await advance(page, 30_000);
   await expect(alarms).toHaveText('アラームなし');
   await expect(value('呼吸数')).toHaveText('15 /min');
 
@@ -205,6 +222,7 @@ test('シナリオ: 教員モードで開始すると増悪して SpO2 が下が
   test.setTimeout(90_000);
   await page.clock.install();
   await page.goto('/');
+  await openAll(page);
   const start = page.getByRole('button', { name: 'シナリオを開始' }), stop = page.getByRole('button', { name: 'シナリオを終了' });
   const status = page.locator('#scenario-status'), elapsed = page.locator('#scenario-elapsed');
   const spo2 = async () => parseFloat(await page.locator('#mon-numerics dt:text-is("SpO2") + dd').innerText());
@@ -216,10 +234,10 @@ test('シナリオ: 教員モードで開始すると増悪して SpO2 が下が
   await expect(status).toContainText('実行中: ARDS');
   await expect(page.locator('#vent-preset option:checked')).toHaveText('シナリオの患者');
   await expect(page.getByLabel(/^一回換気量 VT/)).toHaveValue('450'); // シナリオの初期設定
-  await page.clock.runFor(10_000);
+  await advance(page, 10_000);
   await expect(elapsed).toHaveText(/^経過 0:(09|10)$/);
   expect(await spo2()).toBeGreaterThanOrEqual(99);
-  await page.clock.runFor(85_000); // 30〜90 秒で増悪する。その後の経過と PEEP の効果は単体テストで確かめる
+  await advance(page, 85_000); // 30〜90 秒で増悪する。その後の経過と PEEP の効果は単体テストで確かめる
   expect(await spo2()).toBeLessThanOrEqual(97);
 
   await stop.click();
@@ -238,6 +256,7 @@ test('学習ログ: 演習を完走すると自己評価の後に結果が出て
   page.on('dialog', (d) => { void d.accept(); });
   await page.clock.install();
   await page.goto('/');
+  await openAll(page);
   await page.getByLabel(/教員モード/).check();
   await page.getByRole('button', { name: 'シナリオを開始' }).click();
   await expect(page.locator('#scenario-status')).toContainText('実行中');
@@ -246,7 +265,7 @@ test('学習ログ: 演習を完走すると自己評価の後に結果が出て
   await page.getByRole('button', { name: 'アラーム設定を適用' }).click();
   await page.getByLabel('PEEP [cmH2O]', { exact: true }).fill('10');
   await page.getByRole('button', { name: '設定を適用', exact: true }).click();
-  await page.clock.runFor(60_000);
+  await advance(page, 60_000);
   await expect(page.locator('#mon-alarms li')).toHaveText('SpO2 下限');
   await expect(page.locator('#mon-alarms li')).not.toHaveClass(/acked/);
   await page.getByRole('button', { name: 'モニタのアラームを確認' }).click();
@@ -403,4 +422,99 @@ test('AI の問いかけ: 既定では使わず、見せた全文だけを Ollam
   const types = (await save()).map((e) => e.eventType);
   expect(types).toContain('debrief.view');
   expect(types.filter((t) => t.startsWith('ai.'))).toEqual([]);
+
+  // 教員モードを外すと、学生には定型の問いかけだけを出す（教員判断 2026-12-23）
+  await page.getByRole('button', { name: 'シナリオを開始' }).click();
+  await expect(page.locator('#scenario-status')).toContainText('実行中');
+  await page.getByLabel(/教員モード/).uncheck();
+  await page.getByRole('button', { name: 'シナリオを終了' }).click();
+  for (const t of await page.locator('#debrief textarea').all()) await t.fill('x');
+  await page.getByRole('button', { name: '提出して結果を見る' }).click();
+  await expect(page.locator('#rule-questions li')).toHaveCount(3);
+  await expect(page.locator('#use-ai')).toHaveCount(0);
+});
+
+test('操作感: 設定を選び、ダイヤルで変え、確定して初めて換気に反映される。行った操作とアラームの原因が示される', async ({ page }) => {
+  await page.clock.install();
+  await page.goto('/');
+  const tile = (name: string) => page.locator('.vent-tile', { hasText: name }), knob = page.getByRole('slider');
+  const confirm = page.getByRole('button', { name: '確定', exact: true }), actions = page.locator('#action-list'), now = page.locator('#now-list');
+  const pip = page.locator('#vent-numerics dt:text-is("最高気道内圧 PIP") + dd');
+  await advance(page, 10_000);
+  const before = await pip.innerText();
+  await expect(confirm).toBeDisabled();
+
+  await tile('PEEP').click();
+  await expect(tile('PEEP')).toHaveAttribute('aria-pressed', 'true');
+  await expect(knob).toBeFocused();
+  await page.keyboard.press('ArrowUp');
+  await page.getByRole('button', { name: '1 目盛り上げる' }).click();
+  await expect(knob).toHaveAttribute('aria-valuenow', '7');
+  await advance(page, 10_000);
+  await expect(pip).toHaveText(before); // 確定するまでは反映しない
+  await expect(actions).toHaveText('まだありません。');
+  await page.getByRole('button', { name: '取り消す' }).click();
+  await expect(tile('PEEP').locator('strong')).toHaveText('5');
+
+  // ドラッグで右へ 90° 回すと 6 目盛り。押す（動かさないクリック）と確定する
+  await tile('PEEP').click();
+  const box = await knob.boundingBox();
+  if (!box) throw new Error('ダイヤルが無い');
+  const x = box.x + box.width / 2, y = box.y + box.height / 2;
+  await page.mouse.move(x, y - 30);
+  await page.mouse.down();
+  for (let d = 5; d <= 92; d += 3) await page.mouse.move(x + 30 * Math.sin((d * Math.PI) / 180), y - 30 * Math.cos((d * Math.PI) / 180));
+  await page.mouse.up();
+  await expect(tile('PEEP')).toContainText('5→11');
+  await expect(tile('PEEP')).toContainText('未確定');
+  expect(await knob.boundingBox()).toEqual(box); // 回している間にダイヤルの位置がずれない
+  await expect(actions).toHaveText('まだありません。'); // 回し終わりを「押した」と扱わない
+  // 1 目盛りに満たない回転、右クリックでは確定も変更もしない
+  await page.mouse.move(x, y - 30); await page.mouse.down(); await page.mouse.move(x + 6, y - 29.4); await page.mouse.up();
+  await knob.click({ button: 'right' });
+  await expect(actions).toHaveText('まだありません。');
+  await expect(tile('PEEP')).toContainText('5→11');
+  await knob.click();
+  await advance(page, 10_000);
+  await expect(actions).toContainText('PEEP 5 → 11 cmH2O');
+  expect(parseFloat(await pip.innerText())).toBeCloseTo(parseFloat(before) + 6, 0);
+
+  // モードを替えると、そのモードの設定に入れ替わる。まだ確定していないので換気は変わらない
+  await page.getByRole('button', { name: 'PCV', exact: true }).click();
+  await expect(tile('一回換気量')).toBeHidden();
+  await expect(tile('吸気圧')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'VCV', exact: true })).toHaveAttribute('aria-pressed', 'true'); // 使用中のモードはまだ VCV
+  await expect(page.getByRole('button', { name: 'PCV（未確定）' })).toBeVisible();
+  await page.getByRole('button', { name: '取り消す' }).click();
+  await expect(tile('一回換気量')).toBeVisible();
+
+  // 下限 0.5 から上げると、刻みの倍数（1、2…）に揃う
+  await tile('換気回数').click();
+  await page.keyboard.press('PageDown'); await page.keyboard.press('PageDown');
+  await expect(knob).toHaveAttribute('aria-valuenow', '0.5');
+  await page.keyboard.press('ArrowUp'); await page.keyboard.press('ArrowUp');
+  await expect(knob).toHaveAttribute('aria-valuenow', '2');
+  await page.keyboard.press('Escape');
+  await expect(tile('換気回数').locator('strong')).toHaveText('15');
+
+  // 範囲外は、折りたたんだ欄の外に理由を出す（呼吸時間に収まらない吸気時間）
+  await tile('吸気時間').click();
+  for (let i = 0; i < 7; i++) await page.keyboard.press('PageUp');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('alert')).toBeVisible();
+  await page.getByRole('button', { name: '取り消す' }).click();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+
+  await page.getByRole('button', { name: '回路を開放' }).click();
+  await advance(page, 15_000);
+  await expect(now).toContainText('回路開放');
+  await expect(now).toContainText('人工呼吸器: 換気が止まっています');
+  await expect(page.locator('.scene-state')).toHaveText('回路が外れています。換気されていません。');
+  await expect(page.locator('#scene-ventilator')).toHaveAttribute('data-alarm', 'high');
+  await advance(page, 10_000);
+  await expect(page.locator('#mon-numerics .in-alarm-high dt')).toHaveText(['呼吸数']);
+  await page.getByRole('button', { name: 'モニタのアラームを確認' }).click();
+  await page.clock.runFor(100);
+  await expect(page.locator('#mon-numerics .in-alarm-high')).toHaveClass(/acked/);
+  await expect(now).toContainText('無呼吸（確認済み）');
 });

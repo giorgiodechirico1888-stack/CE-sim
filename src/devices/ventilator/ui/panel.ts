@@ -2,9 +2,10 @@ import { PATIENT_PRESETS } from '../../../core/patient/presets';
 import type { PatientState } from '../../../core/patient/types';
 import { setDeviceState } from '../../../core/simulation';
 import type { Session } from '../../../portal/session';
-import { ackButton, alarmList as makeAlarmList, drawAlarms, el, fmt, update, waveCanvas } from '../../../portal/widgets';
+import { ackButton, alarmClass, alarmKey, alarmList as makeAlarmList, drawAlarms, el, fmt, fmtNear, update, waveCanvas } from '../../../portal/widgets';
+import { dial } from '../../../portal/dial';
 import {
-  minuteStats, releaseBackup, SETTING_RANGES,
+  LEAK_BREATHS, minuteStats, recentBreaths, releaseBackup, SETTING_RANGES,
   type Mode, type VentSettings, type VentState, type Wave,
 } from '../engine';
 
@@ -52,7 +53,19 @@ const SPONT_RATE = { min: 0, max: 35, psv: 18 };
 interface Spont { spontaneousEffortCmH2O: number; spontaneousRrPerMin: number }
 const withSpont = (p: PatientState, spont: Spont): PatientState => ({ ...p, respiratory: { ...p.respiratory, ...spont } });
 
-export function mountVentilatorPanel(root: HTMLElement, session: Session): void {
+/** 画面のタイルに出す短い名前 */
+const shortLabel = (label: string) => label.replace(/ ?\[.*$/, '').replace(/（.*$/, '');
+const unitOf = (label: string) => /\[(.*?)\]/.exec(label)?.[1] ?? '';
+/** 測定値と、それが原因になるアラーム */
+const NUMERIC_CODES: Record<string, string[]> = {
+  '最高気道内圧 PIP': ['PAW_HIGH', 'PAW_LOW'], 'プラトー圧': ['PPLAT_HIGH', 'DP_HIGH'], '呼気一回換気量 VTe': ['LEAK'],
+  '分時換気量 MV': ['MV_LOW', 'MV_HIGH', 'APNEA', 'APNEA_BACKUP'], '呼吸回数 f': ['RR_HIGH'], '呼気終末圧': ['PEEP_LOW'], 'I:E 比': ['IE_INVERSE'],
+};
+const SETTING_CODES: Partial<Record<NumKey, string[]>> = { peepCmH2O: ['PEEP_HIGH'], fio2Pct: ['FIO2_HIGH'] };
+/** 範囲を製品資料で確認できたものだけ「出典確認」。下限がエンジンの未検証定数のもの（Ti）は除く */
+const specOk = (source: string) => source.startsWith('Evita') && !source.includes('VENT.');
+
+export function mountVentilatorPanel(root: HTMLElement, session: Session, patientRoot: HTMLElement): void {
   let spont: Spont = { spontaneousEffortCmH2O: 0, spontaneousRrPerMin: 0 };
   const vs = () => session.slot('ventilator').state as VentState;
   const vset = () => session.slot('ventilator').settings as VentSettings;
@@ -87,6 +100,8 @@ export function mountVentilatorPanel(root: HTMLElement, session: Session): void 
   const effort = spontRow('vent-effort', '自発呼吸の吸気努力 [cmH2O]（0 で自発なし）', EFFORT, 'spontaneousEffortCmH2O');
   const spontRate = spontRow('vent-spontRate', '自発呼吸の回数 [/min]', SPONT_RATE, 'spontaneousRrPerMin');
   const inputs = new Map<NumKey, HTMLInputElement>();
+  const tiles = new Map<NumKey, HTMLButtonElement>();
+  let selected: NumKey | null = null;
   const fieldRows = new Map<NumKey, HTMLElement>();
   const backupTags: HTMLElement[] = [];
   const makeFields = (fields: Field[]) => fields.map((f) => {
@@ -95,7 +110,7 @@ export function mountVentilatorPanel(root: HTMLElement, session: Session): void 
     input.setAttribute('aria-label', f.label); // title（範囲と出典）は補足の説明として残す
     inputs.set(f.key, input);
     // 仕様区分のバッジ（CLAUDE.md）: 範囲を製品資料で確認できたものだけ「出典確認」
-    const ok = source.startsWith('Evita') && !source.includes('VENT.'); // 下限がエンジンの未検証定数のもの（Ti）は除く
+    const ok = specOk(source);
     const badge = el('small', { className: ok ? 'spec-ok' : 'spec-todo', textContent: `${min}–${max} ${ok ? '出典確認' : '要確認'}` });
     const row = el('label', { className: 'vent-field' }, el('span', {}, f.label, badge), input);
     if (BACKUP_KEYS.includes(f.key)) {
@@ -113,6 +128,7 @@ export function mountVentilatorPanel(root: HTMLElement, session: Session): void 
     const s = vset();
     modeSel.value = s.mode; vcBySel.value = s.vcBy; waveSel.value = s.wave;
     for (const [k, input] of inputs) input.value = String(s[k]);
+    selected = null;
     showModeFields();
   };
   const showModeFields = () => {
@@ -123,17 +139,22 @@ export function mountVentilatorPanel(root: HTMLElement, session: Session): void 
     }
     for (const row of vcRows) row.hidden = mode !== 'VCV';
     for (const tag of backupTags) tag.hidden = mode !== 'PSV';
+    drawDraft();
   };
   modeSel.addEventListener('change', showModeFields);
   vcBySel.addEventListener('change', showModeFields);
 
-  applyBtn.addEventListener('click', () => {
+  const apply = () => {
+    const before = vset();
     const next: Partial<VentSettings> = { mode: modeSel.value as Mode, vcBy: vcBySel.value as VcBy, wave: waveSel.value as Wave };
     // 今のモードで使わず表示もしていない項目は、現在の設定のまま
     for (const [k, input] of inputs) if (!fieldRows.get(k)?.hidden) next[k] = input.valueAsNumber;
     try {
       const toPsv = next.mode === 'PSV' && vset().mode !== 'PSV';
       session.changeSettings<VentSettings>('ventilator', (s) => ({ ...s, ...next }));
+      if (before.mode !== next.mode) session.note(`換気モード ${before.mode} → ${String(next.mode)}`);
+      if (before.vcBy !== next.vcBy || before.wave !== next.wave) session.note('送気の決め方・吸気流量波形を変えました');
+      for (const f of [...VENT_FIELDS, ...ALARM_FIELDS]) if (f.key in next && next[f.key] !== before[f.key]) session.note(`${shortLabel(f.label)} ${before[f.key]} → ${String(next[f.key])} ${unitOf(f.label)}`);
       // vent-sim setMode(): 自発呼吸が無いまま PSV にすると支える呼吸が無いので、自発呼吸を入れる
       if (toPsv && spont.spontaneousEffortCmH2O === 0) {
         setSpont({ spontaneousEffortCmH2O: EFFORT.psv, spontaneousRrPerMin: SPONT_RATE.psv });
@@ -152,47 +173,153 @@ export function mountVentilatorPanel(root: HTMLElement, session: Session): void 
       }).replace(/NaN は (.+) の範囲外$/, '未入力（$1 で入力）'); // 空欄は valueAsNumber が NaN
       errorBox.replaceChildren(...msg.replace(/^[^:]*:\s*/, '').split(/;\s*/).map((m) => el('li', { textContent: labelOf(m) })));
     }
-  });
+  };
+  applyBtn.addEventListener('click', apply);
 
   presetSel.addEventListener('change', () => {
     session.restart(presetSel.value, { change: (p) => withSpont(p, spont) });
   });
 
   const circuitBtn = el('button', { type: 'button', id: 'vent-circuit' });
-  circuitBtn.addEventListener('click', () => { session.sim = setDeviceState<VentState>(session.sim, 'ventilator', (s) => ({ ...s, circuitOpen: !s.circuitOpen })); });
+  circuitBtn.addEventListener('click', () => { session.sim = setDeviceState<VentState>(session.sim, 'ventilator', (s) => ({ ...s, circuitOpen: !s.circuitOpen })); session.note(vs().circuitOpen ? '回路を開放しました' : '回路を接続しました'); });
   const holdBtn = (label: string, key: 'holdI' | 'holdE') => {
     const b = el('button', { type: 'button', textContent: label });
-    b.addEventListener('click', () => { session.sim = setDeviceState<VentState>(session.sim, 'ventilator', (s) => ({ ...s, [key]: true })); });
+    b.addEventListener('click', () => { session.sim = setDeviceState<VentState>(session.sim, 'ventilator', (s) => ({ ...s, [key]: true })); session.note(`${label}を指示しました`); });
     return b;
   };
   const backupBtn = el('button', { type: 'button', textContent: 'バックアップ解除' });
-  backupBtn.addEventListener('click', () => { session.sim = setDeviceState<VentState>(session.sim, 'ventilator', releaseBackup); });
+  backupBtn.addEventListener('click', () => { session.sim = setDeviceState<VentState>(session.sim, 'ventilator', releaseBackup); session.note('バックアップ換気を解除しました'); });
 
   // ---- 表示 ----
   const waves = waveCanvas('vent-waves', '気道内圧・流量・換気量の波形（直近 10 秒）', [
-    { label: 'Paw [cmH2O]', min: -5, max: 50, color: '#d97706' },
-    { label: 'Flow [L/min]', min: -90, max: 90, color: '#2563eb' },
-    { label: 'Volume [mL]', min: 0, max: 900, color: '#059669' },
+    { label: 'Paw [cmH2O]', min: -5, max: 50, color: '#fbbf24' },
+    { label: 'Flow [L/min]', min: -90, max: 90, color: '#38bdf8' },
+    { label: 'Volume [mL]', min: 0, max: 900, color: '#34d399' },
   ]);
   const numerics = el('dl', { className: 'vent-numerics', id: 'vent-numerics' });
   const alarmList = makeAlarmList('vent-alarms');
 
+  // ---- 本体の操作: 設定をタッチ → ダイヤルで変える → 確定。下書きは「すべての設定」の入力欄と共通 ----
+  const mode = () => modeSel.value as Mode;
+  const isShown = (k: NumKey) => !fieldRows.get(k)?.hidden;
+  const changed = () => [...inputs].filter(([k, input]) => isShown(k) && input.valueAsNumber !== vset()[k]).map(([k]) => k);
+  const knob = dial({
+    onTurn: (v) => { const input = selected && inputs.get(selected); if (input) { input.value = String(v); drawDraft(); } },
+    onPress: () => { if (!confirmBtn.disabled) apply(); },
+    onCancel: () => { cancel(); },
+  });
+  const turnBtn = (text: string, label: string, steps: number) => {
+    const b = el('button', { type: 'button', textContent: text });
+    b.setAttribute('aria-label', label);
+    b.addEventListener('click', () => { knob.turn(steps); });
+    return b;
+  };
+  const minus = turnBtn('−', '1 目盛り下げる', -1), plus = turnBtn('＋', '1 目盛り上げる', 1);
+  const read = el('div', { className: 'dial-read' });
+  const confirmBtn = el('button', { type: 'button', className: 'key-confirm', textContent: '確定' }), cancelBtn = el('button', { type: 'button', textContent: '取り消す' });
+  const cancel = () => { errorBox.replaceChildren(); errorBox.removeAttribute('role'); fillForm(); };
+  confirmBtn.addEventListener('click', apply);
+  cancelBtn.addEventListener('click', cancel);
+  const modeBtns = (['VCV', 'PCV', 'PSV'] as const).map((m) => {
+    const b = el('button', { type: 'button', textContent: m });
+    b.addEventListener('click', () => { modeSel.value = m; showModeFields(); });
+    return [m, b] as const;
+  });
+  for (const f of VENT_FIELDS) {
+    const t = el('button', { type: 'button', className: 'vent-tile' }, el('span', { textContent: shortLabel(f.label) }), el('strong'), el('span', { textContent: unitOf(f.label) }));
+    t.addEventListener('click', () => { selected = f.key; drawDraft(); knob.knob.focus({ preventScroll: true }); });
+    tiles.set(f.key, t);
+  }
+  const drawDraft = () => {
+    const diff = changed(), modeChanged = mode() !== vset().mode;
+    if (selected && !isShown(selected)) selected = null;
+    for (const f of VENT_FIELDS) {
+      const t = tiles.get(f.key), v = inputs.get(f.key)?.value ?? '';
+      if (!t) continue;
+      t.hidden = !isShown(f.key);
+      const num = t.querySelector('strong');
+      const was = vset()[f.key], isDraft = diff.includes(f.key);
+      if (num) num.textContent = isDraft ? `${was}→${v || '–'}` : v;
+      const unit = t.querySelector('span:last-child');
+      if (unit) unit.textContent = isDraft ? '未確定' : unitOf(f.label);
+      t.classList.toggle('pending', isDraft);
+      t.setAttribute('aria-pressed', String(selected === f.key));
+      t.setAttribute('aria-label', `調整 ${shortLabel(f.label)} ${v} ${unitOf(f.label)}${isDraft ? '（未確定）' : ''}`);
+    }
+    for (const [m, b] of modeBtns) {
+      // 使用中のモードの強調は、確定するまで動かさない
+      const isDraft = modeChanged && m === mode();
+      b.setAttribute('aria-pressed', String(m === vset().mode));
+      b.classList.toggle('pending', isDraft);
+      b.textContent = isDraft ? `${m}（未確定）` : m;
+    }
+    const pending = modeChanged || diff.length > 0 || vcBySel.value !== vset().vcBy || waveSel.value !== vset().wave;
+    confirmBtn.disabled = cancelBtn.disabled = !pending;
+    const f = [...VENT_FIELDS].find((x) => x.key === selected);
+    minus.disabled = plus.disabled = !f;
+    if (!f) {
+      knob.show(null);
+      read.replaceChildren(el('span', { textContent: pending ? (modeChanged ? `モード ${vset().mode} → ${mode()}` : `未確定の変更が ${diff.length || 1} 件あります`) : '変えたい設定を画面から選んでください' }));
+      return;
+    }
+    const [min, max, source] = SETTING_RANGES[f.key], value = inputs.get(f.key)?.valueAsNumber ?? NaN, was = vset()[f.key];
+    knob.show({ label: f.label, unit: unitOf(f.label), value, min, max, step: f.step });
+    read.replaceChildren(el('span', { textContent: shortLabel(f.label) }), el('strong', { textContent: value === was ? String(was) : `${was} → ${Number.isFinite(value) ? value : '–'}` }),
+      el('small', { textContent: `${unitOf(f.label)}（${min}〜${max} ${specOk(source) ? '出典確認' : '要確認'}）` }), ...(value === was ? [] : [el('small', { textContent: '「確定」で反映します' })]));
+  };
+
+  const form = el('details', { id: 'vent-all' }, el('summary', { textContent: 'すべての設定とアラーム設定' }),
+    el('div', { className: 'vent-form' },
+      el('fieldset', {}, el('legend', { textContent: '換気設定' }), el('label', { className: 'vent-field' }, el('span', { textContent: '換気モード' }), modeSel), ...vcRows, ...makeFields(VENT_FIELDS)),
+      el('fieldset', {}, el('legend', { textContent: 'アラーム設定' }), ...makeFields(ALARM_FIELDS))),
+    applyBtn);
+  for (const x of [...inputs.values(), waveSel]) x.addEventListener('input', () => { drawDraft(); });
+
   root.append(
-    el('h2', { textContent: '人工呼吸器' }),
-    el('div', { className: 'vent-layout' },
-      el('section', { className: 'vent-controls' },
-        el('label', { className: 'vent-field' }, el('span', { textContent: '患者' }), presetSel),
-        effort.row, spontRate.row,
-        el('label', { className: 'vent-field' }, el('span', { textContent: '換気モード' }), modeSel),
-        el('fieldset', {}, el('legend', { textContent: '換気設定' }), ...vcRows, ...makeFields(VENT_FIELDS)),
-        el('fieldset', {}, el('legend', { textContent: 'アラーム設定' }), ...makeFields(ALARM_FIELDS)),
-        applyBtn, errorBox,
-        el('div', { className: 'vent-actions' }, circuitBtn, holdBtn('吸気ホールド', 'holdI'), holdBtn('呼気ホールド', 'holdE'), backupBtn),
-      ),
-      el('section', { className: 'vent-display' }, waves.canvas, el('h3', { textContent: 'アラーム' }), alarmList, ackButton(session, 'ventilator', '人工呼吸器のアラームを確認'), el('h3', { textContent: '測定値' }), numerics),
-    ),
-    el('p', { className: 'note', textContent: '「出典確認」は設定範囲を製品資料で確認した項目、「要確認」は専門家の確認待ちです（詳しい出典は入力欄にカーソルを合わせると表示）。波形・測定値は教育用モデルの計算値で、未検証の係数を含みます。回路開放時の SpO2 と血圧の変化は、30 秒程度までの短い開放でも目安です。長い開放では SpO2 の低下を小さく見積もる可能性があり、再接続後の回復は実際より速く表示されることがあります。吸引の陰圧の影響は含みません。' }),
+    el('div', { className: 'device-head' }, el('h2', { textContent: '人工呼吸器' }), ackButton(session, 'ventilator', '人工呼吸器のアラームを確認')),
+    el('div', { className: 'vent-body' },
+      el('div', { className: 'screen vent-screen' },
+        alarmList,
+        el('div', { className: 'vent-modes' }, el('span', { textContent: 'モード' }), ...modeBtns.map(([, b]) => b)),
+        el('div', { className: 'wave-box' }, waves.canvas), numerics,
+        el('div', { className: 'vent-tiles' }, ...tiles.values())),
+      el('div', { className: 'vent-keys dial-group' }, read, el('div', { className: 'dial-row' }, minus, knob.knob, plus), confirmBtn, cancelBtn),
+      el('div', { className: 'vent-keys hard-keys' },
+        circuitBtn, holdBtn('吸気ホールド', 'holdI'), holdBtn('呼気ホールド', 'holdE'), backupBtn)),
+    errorBox, form,
+    el('details', {}, el('summary', { textContent: '人工呼吸器の表示についての注意' }),
+      el('p', { className: 'note', textContent: '「出典確認」は設定範囲を製品資料で確認した項目、「要確認」は専門家の確認待ちです（詳しい出典は入力欄にカーソルを合わせると表示）。波形・測定値は教育用モデルの計算値で、未検証の係数を含みます。回路開放時の SpO2 と血圧の変化は、30 秒程度までの短い開放でも目安です。長い開放では SpO2 の低下を小さく見積もる可能性があり、再接続後の回復は実際より速く表示されることがあります。吸引の陰圧の影響は含みません。' })),
   );
+  patientRoot.append(
+    el('h3', { textContent: '患者の条件' }),
+    el('label', { className: 'vent-field' }, el('span', { textContent: '患者' }), presetSel),
+    effort.row, spontRate.row,
+  );
+  // どの値が、どの限界を超えたのかを文で示す
+  session.explain.set('ventilator', (code) => {
+    const s = vs(), set = vset(), ms = minuteStats(s), last = s.last;
+    switch (code) {
+      case 'PAW_HIGH': return '直近の呼吸で気道内圧が上限に達し、吸気を打ち切りました';
+      case 'PAW_LOW': return `最高気道内圧 ${fmtNear(last?.PIP, set.ploCmH2O)} cmH2O（下限 ${set.ploCmH2O}）`;
+      case 'MV_LOW': return `分時換気量 ${fmtNear(ms.MV, set.mvLoLpm, 1)} L/min（下限 ${set.mvLoLpm}）`;
+      case 'MV_HIGH': return `分時換気量 ${fmtNear(ms.MV, set.mvHiLpm, 1)} L/min（上限 ${set.mvHiLpm}）`;
+      case 'RR_HIGH': return `呼吸回数 ${fmtNear(ms.f, set.fHiPerMin)} /min（上限 ${set.fHiPerMin}）`;
+      case 'PEEP_LOW': return `呼気終末の圧 ${fmt(last?.EEP)} cmH2O（設定 ${set.peepCmH2O}）`;
+      case 'IE_INVERSE': return `吸気 ${fmt(last?.Ti, 2)} 秒、呼気 ${fmt(last?.Te, 2)} 秒`;
+      case 'LEAK': {
+        const rb = recentBreaths(s, LEAK_BREATHS), sum = (k: 'VTi' | 'VTe') => fmt(rb.reduce((x, h) => x + h[k], 0));
+        return `直近 ${rb.length} 呼吸の合計で、吸気 ${sum('VTi')} mL に対し、呼気 ${sum('VTe')} mL`;
+      }
+      case 'APNEA': return `最後の呼吸から ${set.apneaS} 秒以上たちました`;
+      case 'APNEA_BACKUP': return `自発呼吸が ${set.apneaS} 秒以上なかったため、機械が換気しています`;
+      case 'PPLAT_HIGH': return `プラトー圧 ${fmt(s.pplat?.value)} cmH2O`;
+      case 'DP_HIGH': return `プラトー圧 ${fmt(s.pplat?.value)} − PEEP ${set.peepCmH2O} cmH2O`;
+      case 'FIO2_HIGH': return `設定 ${set.fio2Pct} %`;
+      case 'PEEP_HIGH': return `設定 ${set.peepCmH2O} cmH2O`;
+      case 'CIRCUIT_OPEN': return '換気が止まっています';
+      default: return '';
+    }
+  });
   fillForm();
 
   // ---- 描画 ----
@@ -202,15 +329,16 @@ export function mountVentilatorPanel(root: HTMLElement, session: Session): void 
     const fresh = (atS: number) => s.offEnd === null || atS > s.offEnd;
     const last = s.last && fresh(s.last.t) ? s.last : null;
     const pplat = s.pplat && fresh(s.pplat.at) ? s.pplat.value : null, peepTotal = s.peepTotal && fresh(s.peepTotal.at) ? s.peepTotal.value : null;
-    const ms = minuteStats(s), g = session.sim.patient.gasExchange, c = session.sim.patient.circulation;
+    const ms = minuteStats(s), g = session.sim.patient.gasExchange;
     const items: [string, string][] = [
       ['最高気道内圧 PIP', `${fmt(last?.PIP)} cmH2O`], ['プラトー圧', `${fmt(pplat)} cmH2O`],
       ['総 PEEP', `${fmt(peepTotal)} cmH2O`], ['呼気一回換気量 VTe', `${fmt(last?.VTe)} mL`],
+      ['呼気終末圧', `${fmt(last?.EEP)} cmH2O`], ['I:E 比', last ? `1:${fmt(last.Te / last.Ti, 1)}` : '–'],
       ['分時換気量 MV', `${fmt(ms.MV, 1)} L/min`], ['呼吸回数 f', `${fmt(ms.f)} /min`],
-      ['EtCO2', `${fmt(g.etco2MmHg)} mmHg`], ['SpO2（患者）', `${fmt(g.spo2Pct)} %`],
-      ['PaCO2（患者）', `${fmt(g.paco2MmHg)} mmHg`], ['血圧（患者）', `${fmt(c.sbpMmHg)}/${fmt(c.dbpMmHg)} mmHg`],
+      ['EtCO2', `${fmt(g.etco2MmHg)} mmHg`],
     ];
-    update(numerics, items.join(), () => items.flatMap(([k, v]) => [el('dt', { textContent: k }), el('dd', { textContent: v })]));
+    update(numerics, items.join() + alarmKey(session, 'ventilator'), () => items.map(([k, v]) => el('div', { className: alarmClass(session, 'ventilator', NUMERIC_CODES[k] ?? []) }, el('dt', { textContent: k }), el('dd', { textContent: v }))));
+    for (const [k, t] of tiles) t.classList.toggle('in-alarm-info', alarmClass(session, 'ventilator', SETTING_CODES[k] ?? []) !== '');
     drawAlarms(alarmList, session, 'ventilator');
     circuitBtn.textContent = s.circuitOpen ? '回路を接続' : '回路を開放（開放式吸引）';
     backupBtn.disabled = !s.backup;
