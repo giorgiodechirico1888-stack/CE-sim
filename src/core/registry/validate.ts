@@ -4,6 +4,7 @@ import scenarioSchema from '../../../schemas/scenario.schema.json';
 import patientStateSchema from '../../../schemas/patient-state.schema.json';
 import learningEventSchema from '../../../schemas/learning-event.schema.json';
 import { PATIENT_PRESETS } from '../patient/presets';
+import { checkChecklist, parseCondition, type ChecklistItem } from '../scenario/checklist';
 import { startScenario, type TimelineEvent } from '../scenario/runner';
 
 // format（date 等）は値の妥当性ではなく注釈として扱う。ajv-formats を足さないための判断
@@ -19,6 +20,7 @@ export interface DeviceManifest {
   reads: string[];
   writes: string[];
   exclusiveGroup?: string;
+  alarms?: { code: string }[];
 }
 export interface DeviceRegistryEntry { id: string; manifest: string; enabled: boolean; order: number }
 export interface ScenarioRegistryEntry { id: string; file: string; requires: string[]; status: string }
@@ -26,6 +28,7 @@ export interface Scenario {
   id: string; status: string; initialPatient: string; requires: { devices: string[] };
   initialDeviceSettings?: Record<string, unknown>;
   timeline: TimelineEvent[];
+  checklist: ChecklistItem[];
 }
 
 const fmt = (errs: ErrorObject[] | null | undefined) =>
@@ -99,6 +102,11 @@ export function validateRegistries(input: {
     }
     try {
       startScenario(sc.timeline); // 実行時と同じ検査
+      checkChecklist(sc.checklist);
+      for (const { type, subject } of sc.checklist.map((c) => parseCondition(c.event))) {
+        const [dev = '', code] = subject.split('.');
+        if (type === 'device.alarm.ack' && !enabled.get(dev)?.alarms?.some((a) => a.code === code)) errors.push(`scenario ${s.id}: checklist のアラーム ${subject} が機器の manifest に無い`);
+      }
     } catch (e) {
       errors.push(`scenario ${s.id}: ${e instanceof Error ? e.message : String(e)}`);
     }

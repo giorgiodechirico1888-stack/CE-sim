@@ -34,11 +34,11 @@ export interface MonitorSettings { limits: Record<LimitKey, Limit> }
 /** 成人の既定の上下限（PM DEFAULT_LIMITS）。すべて unverified_placeholder（MR-020） */
 export const DEFAULT_MONITOR_SETTINGS: MonitorSettings = {
   limits: {
-    hr: { low: 50, high: 120 },
-    spo2: { low: 90, high: 100 },
-    abpSys: { low: 90, high: 160 },
-    rr: { low: 8, high: 30 },
-    etco2: { low: 25, high: 50 },
-    temp: { low: 35.5, high: 38 },
+    hr: { low: 50, high: 120, on: true },
+    spo2: { low: 90, high: 100, on: true },
+    abpSys: { low: 90, high: 160, on: true },
+    rr: { low: 8, high: 30, on: true },
+    etco2: { low: 25, high: 50, on: true },
+    temp: { low: 35.5, high: 38, on: true },
   },
 };

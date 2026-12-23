@@ -3,7 +3,7 @@ import { loadRegistries } from '../core/registry/load';
 import { validateRegistries } from '../core/registry/validate';
 import monitor, { DEFAULT_MONITOR_SETTINGS } from '../devices/monitor/engine';
 import { mountMonitorPanel } from '../devices/monitor/ui/panel';
-import ventilator, { DEFAULT_SETTINGS } from '../devices/ventilator/engine';
+import ventilator, { DEFAULT_SETTINGS, type VentState } from '../devices/ventilator/engine';
 import { mountVentilatorPanel } from '../devices/ventilator/ui/panel';
 import { mountScenarioPanel, type RunnableScenario } from './scenarioPanel';
 import { Session } from './session';
@@ -47,7 +47,15 @@ if (errors.length) {
 const session = new Session('adult-normal', (patient) => [
   attach(ventilator, patient, DEFAULT_SETTINGS),
   attach(monitor, patient, DEFAULT_MONITOR_SETTINGS),
-]);
+], ({ patient: { circulation: c, gasExchange: g }, devices }) => {
+  const v = devices.find((d) => d.module.id === 'ventilator')?.state as VentState;
+  return {
+    'circulation.hrBpm': c.hrBpm, 'circulation.sbpMmHg': c.sbpMmHg, 'circulation.dbpMmHg': c.dbpMmHg,
+    'gasExchange.spo2Pct': g.spo2Pct, 'gasExchange.etco2MmHg': g.etco2MmHg, 'gasExchange.paco2MmHg': g.paco2MmHg,
+    // 吸気ホールドで測ったかどうかによらず、直前の呼吸の計算上のプラトー圧を使う
+    'ventilator.pplatCmH2O': v.circuitOpen ? null : v.last?.PplatTrue ?? null,
+  };
+});
 const mount = (id: string, panel: (root: HTMLElement, s: Session) => void) => {
   const root = Object.assign(document.createElement('section'), { id });
   app.append(root);

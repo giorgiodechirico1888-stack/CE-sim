@@ -1,4 +1,8 @@
 import { expect, test } from '@playwright/test';
+import { Ajv2020 } from 'ajv/dist/2020.js';
+import { readFileSync } from 'node:fs';
+
+const checkLearningEvent = new Ajv2020({ validateFormats: false }).compile(JSON.parse(readFileSync('schemas/learning-event.schema.json', 'utf-8')) as object);
 
 test('ポータルが起動し、レジストリの機器とシナリオを表示する', async ({ page }) => {
   const consoleErrors: string[] = [];
@@ -224,4 +228,89 @@ test('シナリオ: 教員モードで開始すると増悪して SpO2 が下が
   await expect(page.getByLabel(/^一回換気量 VT/)).toHaveValue('500'); // 機器も既定の設定に戻る
   await page.clock.runFor(1_000);
   expect(await spo2()).toBeGreaterThanOrEqual(98);
+});
+
+test('学習ログ: 演習を完走すると自己評価の後に結果が出て、記録が端末に残り、書き出しと削除ができる', async ({ page }) => {
+  test.setTimeout(90_000);
+  const external: string[] = [];
+  page.on('request', (r) => { if (!/^(http:\/\/localhost:4173|blob:|data:)/.test(r.url())) external.push(r.url()); });
+  page.on('dialog', (d) => { void d.accept(); });
+  await page.clock.install();
+  await page.goto('/');
+  await page.getByLabel(/教員モード/).check();
+  await page.getByRole('button', { name: 'シナリオを開始' }).click();
+  await expect(page.locator('#scenario-status')).toContainText('実行中');
+  await page.getByText('アラームの上下限').click();
+  await page.getByLabel('SpO2 [%] 下限').fill('99.5'); // 増悪の始めにアラームを出して、確認の採点まで通す
+  await page.getByRole('button', { name: 'アラーム設定を適用' }).click();
+  await page.getByLabel('PEEP [cmH2O]', { exact: true }).fill('10');
+  await page.getByRole('button', { name: '設定を適用', exact: true }).click();
+  await page.clock.runFor(60_000);
+  await expect(page.locator('#mon-alarms li')).toHaveText('SpO2 下限');
+  await expect(page.locator('#mon-alarms li')).not.toHaveClass(/acked/);
+  await page.getByRole('button', { name: 'モニタのアラームを確認' }).click();
+  await page.clock.runFor(100);
+  await expect(page.locator('#mon-alarms li')).toHaveClass(/acked/);
+  await page.getByRole('button', { name: 'シナリオを終了' }).click();
+
+  // 結果は、すべての問いに答えるまで見せない
+  const submit = page.getByRole('button', { name: '提出して結果を見る' });
+  await expect(page.locator('#results')).toHaveCount(0);
+  await submit.click();
+  await expect(page.locator('#debrief').getByRole('alert')).toHaveText('未入力の項目があります。');
+  for (const t of await page.locator('#debrief textarea').all()) await t.fill('肺胞の虚脱');
+  await submit.click();
+  await expect(page.locator('#debrief h3').first()).toHaveText('結果: 8 / 8 点');
+  await expect(page.locator('#results li').first()).toContainText('達成（2/2 点）');
+  await page.locator('#debrief textarea').fill('アラームを確認する');
+  await page.getByRole('button', { name: '提出する' }).click();
+  await expect(page.locator('#debrief')).toContainText('振り返りを記録しました');
+
+  // 2 回目は患者の変更で中断する
+  await page.getByRole('button', { name: 'シナリオを開始' }).click();
+  await expect(page.locator('#scenario-status')).toContainText('実行中');
+  await page.locator('#vent-preset').selectOption('adult-copd');
+  await expect(page.locator('#scenario-status')).toHaveText('シナリオは実行していません。');
+
+  await page.reload();
+  await page.getByText('学習の記録').click();
+  const records = page.locator('#records li'), id = await page.locator('#anon-id').innerText();
+  expect(id).toMatch(/^S-[A-Z0-9]{4}-[A-Z0-9]{2}$/);
+  await expect(records).toHaveText(['1 回目: ards-peep-titration（8 / 8 点）', '2 回目: ards-peep-titration（中断）']);
+
+  const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'JSON で書き出す' }).click()]);
+  const chunks: Buffer[] = [];
+  for await (const c of await file.createReadStream()) chunks.push(c as Buffer);
+  const log = JSON.parse(Buffer.concat(chunks).toString('utf-8')) as { eventType: string; actor: object; payload: Record<string, unknown> }[];
+  for (const e of log) expect(checkLearningEvent(e), JSON.stringify(checkLearningEvent.errors)).toBe(true);
+  for (const e of log) expect(Object.keys(e).sort()).toEqual(['actor', 'context', 'eventId', 'eventType', 'payload', 'seq', 'sessionId', 'tsRelMs']); // 日付・時刻などの項目が無い
+  expect(log.map((e) => JSON.stringify(e.actor)).every((a) => a === JSON.stringify({ anonId: id, role: 'CE' }))).toBe(true);
+  const types = log.map((e) => e.eventType);
+  for (const t of ['session.start', 'device.alarm.raise', 'device.alarm.ack', 'patient.vital.sample', 'scenario.check.hit', 'self_assessment.submit', 'reflection.submit', 'debrief.view', 'session.end']) expect(types, t).toContain(t);
+  expect(log.filter((e) => e.eventType === 'device.setting.change').map((e) => e.payload)).toEqual([
+    { device: 'monitor', key: 'limits.spo2.low', from: 90, to: 99.5 }, { device: 'ventilator', key: 'peepCmH2O', from: 5, to: 10 },
+  ]);
+
+  // 採点に使う値が実際に入っている（キーの綴り違いだと、avoid 項目が必ず「避けられた」になる）
+  const pplat = log.filter((e) => e.eventType === 'patient.vital.sample').map((e) => (e.payload.values as Record<string, unknown>)['ventilator.pplatCmH2O']);
+  expect(pplat.length).toBeGreaterThanOrEqual(59);
+  for (const v of pplat) { expect(v).toBeGreaterThan(5); expect(v).toBeLessThan(30); }
+
+  const other = await page.context().newPage(); // 別のタブで ID を替えると、このタブも前の記録を見せない
+  other.on('dialog', (d) => { void d.accept(); });
+  await other.goto('/');
+  await other.getByText('学習の記録').click();
+  await other.getByRole('button', { name: '新しい ID で始める' }).click();
+  await expect(page.locator('#anon-id')).not.toHaveText(id);
+  await expect(records).toHaveText(['記録はありません']);
+  await other.close();
+  await page.getByRole('button', { name: '新しい ID で始める' }).click();
+  await expect(page.locator('#anon-id')).not.toHaveText(id);
+  await expect(records).toHaveText(['記録はありません']);
+  await page.getByRole('button', { name: '記録をすべて消す' }).click();
+  await expect.poll(() => page.evaluate(() => new Promise<number>((ok) => {
+    const r = indexedDB.open('ce-sim', 1);
+    r.onsuccess = () => { const c = r.result.transaction('events').objectStore('events').count(); c.onsuccess = () => { ok(c.result); }; };
+  }))).toBe(0); // 前の ID の記録も消える
+  expect(external).toEqual([]);
 });

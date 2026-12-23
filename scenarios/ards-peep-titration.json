@@ -1,6 +1,6 @@
 {
   "id": "ards-peep-titration",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "title": "ARDS 患者の低酸素血症：PEEP・FiO2 調整（MVP サンプル）",
   "status": "draft",
   "review": { "items": [
@@ -25,7 +25,7 @@
     { "atS": 30, "action": "patient.set", "target": "respiratory.shuntRecruitable", "value": true }
   ],
   "checklist": [
-    { "id": "ack-spo2", "event": "device.alarm.ack:SPO2_LOW", "deadlineS": 30, "points": 2, "why": "高優先度アラームは原因評価の前にまず認知する" },
+    { "id": "ack-spo2", "event": "device.alarm.ack:monitor.SPO2_LOW", "deadlineS": 30, "points": 2, "why": "アラームは原因評価の前にまず認知する" },
     { "id": "raise-peep", "event": "device.setting.change:ventilator.peepCmH2O>=8", "points": 3, "why": "肺胞虚脱によるシャントには PEEP で開存を維持する" },
     { "id": "avoid-high-pplat", "event": "patient.vital.sample:ventilator.pplatCmH2O>30", "kind": "avoid", "points": 3, "why": "Pplat 30 cmH2O 超は人工呼吸器関連肺傷害のリスク" }
   ],

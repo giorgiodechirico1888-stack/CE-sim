@@ -102,9 +102,9 @@ for each tick (dt = 5 ms 固定, 機器内部はサブステップ可: vent 1 ms
 
 ## 6. 学習層と AI 層
 
-- **LogStore**: IndexedDB（`idb` ラッパ）。ストア: `sessions`, `events`, `reflections`, `aiFeedback`。エクスポートは JSON/CSV（端末内のみ）。
+- **LogStore**: IndexedDB（素の API）。ストアは `events` 1 つで、実行の一覧と振り返りもイベントから組み立てる。エクスポートは JSON/CSV（端末内のみ）。日付と時刻は記録しない（`wallClock` は使わない。教員判断 2026-12-23）。
 - **匿名 ID**: 初回起動時に端末内でランダム生成（例 `S-7F3K-Q2`）。氏名・学籍番号フィールドは**存在させない**。対応表が必要な教員は紙/学内システムで管理。
-- **Assessment（決定論）**: シナリオ checklist の hit/miss、アラーム対応時間、確信度と正誤の較正（高確信度誤答）をルールで算出。
+- **Assessment（決定論）**: シナリオ checklist の hit/miss/対象外をルールで算出（`core/scenario/checklist.ts`）。アラーム対応時間、確信度と正誤の較正は未実装。
 - **AI 層**（`ai/provider.ts`）:
   ```ts
   interface FeedbackProvider { id: string; available(): Promise<boolean>;
