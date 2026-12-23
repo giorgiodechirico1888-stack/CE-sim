@@ -2,8 +2,8 @@
   "id": "ards-peep-titration",
   "version": "0.3.1",
   "title": "ARDS 患者の低酸素血症：PEEP・FiO2 調整（MVP サンプル）",
-  "status": "draft",
-  "review": { "items": [
+  "status": "approved",
+  "review": { "reviewedAt": "2026-12-23", "reviewerRole": "教員", "items": [
     { "claim": "PEEP 上昇でシャント率が低下し SpO2 が改善する", "basis": "assumption", "source": "要専門家確認（vent-sim ventilator-model.md の shunt モデル）" },
     { "claim": "正常肺から 60 秒で中等症 ARDS（adult-ards-moderate と同じ値）へ増悪させる", "basis": "assumption", "source": "教員判断 2026-12-07（増悪の速さは教育用の簡略化、要専門家確認）" },
     { "claim": "初期設定の FiO2 40% では、対応しないと開始約 157 秒で SpO2 下限アラームが出る", "basis": "assumption", "source": "教員判断 2026-12-23（時刻は教育用モデルの計算値、要専門家確認）" }

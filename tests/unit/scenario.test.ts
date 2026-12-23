@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { selectable } from '../../src/portal/scenarioPanel';
 import { createPatient } from '../../src/core/patient/presets';
 import type { PatientState } from '../../src/core/patient/types';
 import { startScenario, stepScenario, type ScenarioRun, type TimelineEvent } from '../../src/core/scenario/runner';
@@ -89,4 +90,10 @@ describe('シナリオ ards-peep-titration', () => {
     const treated = play({ ...worse, sim: setDeviceSettings<VentSettings>(worse.sim, 'ventilator', (v) => ({ ...v, peepCmH2O: 12 })) }, 60);
     expect(spo2(treated)).toBeGreaterThan(spo2(worse) + 5);
   });
+});
+
+it('学生に出すのは承認済みのシナリオだけ。教員モードではすべて出す', () => {
+  const all = [{ status: 'draft' }, { status: 'under_review' }, { status: 'approved' }];
+  expect(selectable(all, false)).toEqual([{ status: 'approved' }]);
+  expect(selectable(all, true)).toEqual(all);
 });

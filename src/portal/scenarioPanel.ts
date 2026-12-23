@@ -21,6 +21,9 @@ const CLEARED_KEY = 'ce-sim.cleared'; // 別のタブに「記録をすべて消
 const PRIVACY = '氏名、学籍番号、患者さんの情報など、個人がわかることは書かないでください。';
 
 /** シナリオの開始・終了、振り返り、記録の管理（Phase 4） */
+/** 学生が選べるのは、人が承認したシナリオだけ */
+export const selectable = <T extends { status: string }>(scenarios: T[], teacher: boolean) => scenarios.filter((s) => teacher || s.status === 'approved');
+
 export function mountScenarioPanel(root: HTMLElement, session: Session, scenarios: RunnableScenario[], defaults: Record<string, object>): void {
   let running: RunnableScenario | null = null, bus: EventBus | null = null, events: LearningEvent[] = [];
   let starting = false;
@@ -41,7 +44,7 @@ export function mountScenarioPanel(root: HTMLElement, session: Session, scenario
   const store = new LogStore((e) => { showError(logError, `記録を保存できませんでした（演習は続けられます）: ${message(e)}`); });
 
   const refresh = () => {
-    const usable = scenarios.filter((s) => teacher.checked || s.status === 'approved'), keep = sel.value;
+    const usable = selectable(scenarios, teacher.checked), keep = sel.value;
     sel.replaceChildren(...usable.map((s) => el('option', { value: s.id, textContent: `${s.title}${s.status === 'approved' ? '' : '（未承認）'}` })));
     if (usable.some((s) => s.id === keep)) sel.value = keep;
     sel.disabled = start.disabled = usable.length === 0;
@@ -203,7 +206,7 @@ export function mountScenarioPanel(root: HTMLElement, session: Session, scenario
     el('h2', { textContent: 'シナリオの実行' }),
     el('div', { className: 'scenario-bar' }, sel, start, stop, status, elapsed, el('label', {}, teacher, ' 教員モード（未承認のシナリオも選べる）')),
     goals, error,
-    el('p', { className: 'note', textContent: '未承認のシナリオは、医学的な内容の確認が済んでいません。患者を変更すると中断になります。「シナリオを終了」では、患者も機器も既定の状態に戻ります。病態の悪化は約 1 分に縮めています。設定を変えた後の SpO2 の回復も、実際より速い場合があります。' }),
+    el('p', { className: 'note', textContent: '「未承認」の付かないシナリオは、教員が授業での使用を承認したものです。どのシナリオも、係数や数値には専門家の確認が済んでいないものがあります。患者を変更すると中断になります。「シナリオを終了」では、患者も機器も既定の状態に戻ります。病態の悪化は約 1 分に縮めています。設定を変えた後の SpO2 の回復も、実際より速い場合があります。' }),
     debrief, logError,
     el('details', {}, el('summary', { textContent: '学習の記録' }),
       el('p', {}, '匿名 ID: ', idText), records,
