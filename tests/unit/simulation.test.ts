@@ -98,6 +98,36 @@ describe('人工呼吸器 × 共通患者モデルの結合', () => {
     expect(back.patient.gasExchange.spo2Pct).toBeGreaterThan(90);
   });
 
+  it('MR-018: 回路開放中は PEEP 0 としてシャントを計算し、ARDS は 30 秒で脱飽和する。正常肺はほとんど変わらず、再接続で戻る', () => {
+    const open = (preset: string, peepCmH2O = 5) => {
+      const before = run(start(preset, { peepCmH2O }), 30).sim;
+      const opened = run(setDeviceState<VentState>(before, 'ventilator', (s) => ({ ...s, circuitOpen: true })), 30).sim;
+      const back = run(setDeviceState<VentState>(opened, 'ventilator', (s) => ({ ...s, circuitOpen: false })), 60).sim;
+      return [before, opened, back].map((x) => ({ spo2: x.patient.gasExchange.spo2Pct, shunt: x.patient.respiratory.shuntFraction }));
+    };
+    const [a0, a30, aBack] = open('adult-ards-moderate'), [n0, n30] = open('adult-normal');
+    expect(a0?.spo2).toBeCloseTo(89.7, 1); // 値は docs/mr-018-proposal.md の試算（PEEP 5・FiO2 50%）
+    expect(a30?.spo2).toBeCloseTo(82.3, 1);
+    expect(a30?.shunt).toBeCloseTo(0.5, 6); // 0.35 + 5 × 0.03
+    expect(aBack?.shunt).toBeCloseTo(0.35, 6);
+    expect(open('adult-ards-moderate', 12)[1]?.shunt).toBeCloseTo(0.5, 6); // 設定 PEEP によらず 0 として扱う
+    expect(aBack?.spo2).toBeGreaterThan(88);
+    expect((n0?.spo2 ?? 0) - (n30?.spo2 ?? 0)).toBeLessThan(0.5);
+  });
+
+  it('MR-018: 回路開放中は平均気道内圧と auto-PEEP も 0 とし、陽圧で下がっていた血圧が戻る。再接続で再び下がる', () => {
+    // 値は docs/mr-018-proposal.md の項目 3 の試算（FiO2 50%、開放 30 秒）
+    for (const [preset, peepCmH2O, closedMap, openMap] of [['adult-ards-moderate', 12, 83.4, 92.5], ['adult-copd', 5, 88.9, 92.8]] as const) {
+      const before = run(start(preset, { peepCmH2O }), 30).sim;
+      const opened = run(setDeviceState<VentState>(before, 'ventilator', (s) => ({ ...s, circuitOpen: true })), 30).sim;
+      const back = run(setDeviceState<VentState>(opened, 'ventilator', (s) => ({ ...s, circuitOpen: false })), 60).sim;
+      expect(before.patient.circulation.mapMmHg, preset).toBeCloseTo(closedMap, 1);
+      expect(opened.patient.circulation.mapMmHg, preset).toBeCloseTo(openMap, 1);
+      expect(opened.patient.respiratory.autoPeepCmH2O, preset).toBe(0);
+      expect(Math.abs(back.patient.circulation.mapMmHg - closedMap), preset).toBeLessThan(1);
+    }
+  });
+
   it('MR-010: 過膨張（Pplat 28 超）の死腔ぶん肺胞換気量が減る', () => {
     const { sim } = run(start('adult-ards-moderate'), 30);
     const s = sim.devices[0]?.state as VentState;
