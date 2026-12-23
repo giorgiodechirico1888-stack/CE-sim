@@ -1,7 +1,8 @@
 import { loadRegistries } from '../core/registry/load';
 import { validateRegistries } from '../core/registry/validate';
+import { mountVentilatorPanel } from '../devices/ventilator/ui/panel';
 
-// Phase 0: レジストリの内容と検証結果を表示するだけのシェル
+// レジストリの内容と検証結果、人工呼吸器パネル（Phase 2b）を表示するシェル
 const app = document.querySelector<HTMLElement>('#app');
 if (!app) throw new Error('#app が見つからない');
 const reg = loadRegistries();
@@ -35,3 +36,8 @@ if (errors.length) {
   for (const e of errors) ul.append(Object.assign(document.createElement('li'), { textContent: e }));
   app.prepend(ul);
 }
+
+const vent = document.createElement('section');
+vent.id = 'ventilator';
+app.append(vent);
+mountVentilatorPanel(vent);

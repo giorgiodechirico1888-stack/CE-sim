@@ -47,7 +47,7 @@ describe('人工呼吸器 × 共通患者モデルの結合', () => {
     const opened = run(sim, 60);
     sim = opened.sim;
     expect(opened.events.some((e) => e.type === 'device.alarm.raise' && e.payload.code === 'CIRCUIT_OPEN')).toBe(true);
-    expect(sim.patient.gasExchange.paco2MmHg).toBeGreaterThan(paco2 + 4); // 0.1 mmHg/s × 60 s
+    expect(sim.patient.gasExchange.paco2MmHg - paco2).toBeCloseTo(3, 1); // 0.05 mmHg/s × 60 s（MR-004）
     sim = setDeviceState<VentState>(sim, 'ventilator', (s) => ({ ...s, circuitOpen: false }));
     const closed = run(sim, 20);
     expect(closed.events.some((e) => e.type === 'device.alarm.clear' && e.payload.code === 'CIRCUIT_OPEN')).toBe(true);

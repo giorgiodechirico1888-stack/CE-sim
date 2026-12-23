@@ -13,3 +13,130 @@ test('ポータルが起動し、レジストリの機器とシナリオを表�
   await expect(page.getByRole('alert')).toHaveCount(0); // レジストリ検証エラーなし
   expect(consoleErrors).toEqual([]);
 });
+
+test('人工呼吸器: 波形と測定値が動き、設定変更・不正値の拒否・回路開放のアラームが画面に出る', async ({ page }) => {
+  await page.goto('/');
+  const nums = page.locator('#vent-numerics'), alarms = page.locator('#vent-alarms');
+  const value = (label: string) => nums.locator(`dt:text-is("${label}") + dd`);
+  await expect(value('呼気一回換気量 VTe')).toHaveText(/^(49|50)\d mL$/);
+  await expect(alarms).toHaveText('アラームなし');
+  const wave = () => page.locator('#vent-waves').evaluate((c) => (c as HTMLCanvasElement).toDataURL());
+  const before = await wave();
+  await expect.poll(wave).not.toBe(before);
+
+  // 不正値は拒否し、項目名つきで理由を出す
+  const peep = page.getByLabel('PEEP [cmH2O]', { exact: true }), apply = page.getByRole('button', { name: '設定を適用' });
+  await peep.fill('60');
+  await apply.click();
+  await expect(page.getByRole('alert')).toContainText('PEEP [cmH2O]: 60 は 0〜50 の範囲外');
+  await peep.fill('5');
+
+  // 吸気流量は「送気の決め方」を切り替えたときだけ設定でき、設定が換気に反映される
+  await expect(page.getByLabel('吸気流量 [L/min]')).toBeHidden();
+  await page.getByLabel('送気の決め方').selectOption('flow');
+  await page.getByLabel('吸気流量 [L/min]').fill('60');
+  await page.getByLabel('一回換気量 VT [mL]').fill('400');
+  await apply.click();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(value('呼気一回換気量 VTe')).toHaveText(/^(39|40)\d mL$/, { timeout: 15_000 });
+
+  await page.getByRole('button', { name: '回路を開放' }).click();
+  await expect(alarms).toContainText('回路開放');
+  await expect(value('EtCO2')).toHaveText('0 mmHg');
+  await expect(value('最高気道内圧 PIP')).toHaveText('– cmH2O');
+  await expect(value('呼気一回換気量 VTe')).toHaveText('– mL');
+  await page.getByRole('button', { name: '回路を接続' }).click();
+  await expect(alarms).not.toContainText('回路開放');
+  await expect(value('呼気一回換気量 VTe')).toHaveText(/^\d+ mL$/, { timeout: 15_000 });
+});
+
+test('PSV: 選ぶと自発呼吸が入り支えられる。自発呼吸を止めるとバックアップに移り、再開すると戻る', async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.goto('/');
+  const alarms = page.locator('#vent-alarms'), effort = page.getByLabel(/自発呼吸の吸気努力/);
+  await expect(page.getByText('バックアップ換気用').first()).toBeHidden();
+  await page.getByLabel('換気モード').selectOption('PSV');
+  await expect(page.getByText('バックアップ換気用')).toHaveCount(3);
+  await expect(page.getByText('バックアップ換気用').first()).toBeVisible();
+  await page.getByLabel('無呼吸時間 [s]').fill('5');
+  await page.getByRole('button', { name: '設定を適用' }).click();
+  await expect(effort).toHaveValue('6');
+  await page.waitForTimeout(7_000); // 無呼吸時間 5 s を超えてもバックアップに入らない
+  await expect(alarms).not.toContainText('バックアップ');
+  await effort.fill('0');
+  await effort.blur();
+  await expect(alarms).toContainText('バックアップ換気中', { timeout: 15_000 });
+  await effort.fill('6');
+  await effort.blur();
+  await expect(alarms).not.toContainText('バックアップ', { timeout: 20_000 });
+});
+
+test('人工呼吸器: 回路開放で無呼吸アラームと SpO2 低下、再接続で回復する', async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.clock.install(); // 脱飽和と回復に 1 分以上かかるので、画面の時計を進める
+  await page.goto('/');
+  const alarms = page.locator('#vent-alarms');
+  const spo2 = async () => parseFloat(await page.locator('#vent-numerics dt:text-is("SpO2（患者）") + dd').innerText());
+  await page.getByLabel('FiO2 [%]').fill('21'); // 酸素の貯えが少ない条件で確かめる
+  await page.getByRole('button', { name: '設定を適用' }).click();
+  await page.clock.runFor(120_000); // FiO2 変更後の値に落ち着かせる
+  expect(await spo2()).toBeGreaterThanOrEqual(96);
+
+  await page.getByRole('button', { name: '回路を開放' }).click();
+  await page.clock.runFor(15_000);
+  await expect(alarms.locator('li.alarm-high').filter({ hasText: /^無呼吸$/ })).toBeVisible();
+  await page.clock.runFor(45_000);
+  expect(await spo2()).toBeLessThan(90); // MR-009: 室内気で約 1 分
+  await page.getByRole('button', { name: '回路を接続' }).click();
+  await page.clock.runFor(60_000);
+  await expect(alarms).toHaveText('アラームなし');
+  expect(await spo2()).toBeGreaterThanOrEqual(95);
+});
+
+test('人工呼吸器: モードを切り替えると入力項目と換気が変わり、PSV のバックアップは解除ボタンで止まる', async ({ page }) => {
+  await page.goto('/');
+  const mode = page.getByLabel('換気モード'), apply = page.getByRole('button', { name: '設定を適用' });
+  const pinsp = page.getByLabel(/^吸気圧 Pinsp/), vt = page.getByLabel(/^一回換気量 VT/), ps = page.getByLabel(/^プレッシャーサポート/);
+  await expect(vt).toBeVisible();
+  await expect(pinsp).toBeHidden();
+
+  await mode.selectOption('PCV');
+  await expect(vt).toBeHidden();
+  await expect(ps).toBeHidden();
+  await pinsp.fill('25');
+  await apply.click();
+  await expect(page.locator('#vent-numerics dt:text-is("最高気道内圧 PIP") + dd')).toHaveText('25 cmH2O', { timeout: 15_000 });
+
+  await mode.selectOption('PSV');
+  await expect(ps).toBeVisible();
+  await page.getByLabel(/^無呼吸時間/).fill('5');
+  await apply.click();
+  const alarms = page.locator('#vent-alarms'), release = page.getByRole('button', { name: 'バックアップ解除' });
+  await expect(release).toBeDisabled();
+  await page.getByLabel(/自発呼吸の吸気努力/).fill('0'); // PSV を選ぶと自発呼吸が入るので、止めて無呼吸にする
+  await page.getByLabel(/自発呼吸の吸気努力/).blur();
+  await expect(alarms).toContainText('無呼吸・バックアップ換気中', { timeout: 15_000 });
+  await release.click();
+  await expect(alarms).not.toContainText('バックアップ換気中');
+});
+
+test('人工呼吸器: 空欄は未入力として拒否し、大きな換気量でも波形の頭が切れない', async ({ page }) => {
+  await page.goto('/');
+  const vt = page.getByLabel(/^一回換気量 VT/), apply = page.getByRole('button', { name: '設定を適用' });
+  await vt.fill('');
+  await apply.click();
+  await expect(page.getByRole('alert')).toHaveText('一回換気量 VT [mL]: 未入力（100〜3000 で入力）');
+
+  await vt.fill('1200');
+  await page.getByLabel(/^気道内圧上限/).fill('70');
+  await apply.click();
+  await expect(page.locator('#vent-numerics dt:text-is("呼気一回換気量 VTe") + dd')).toHaveText(/^1(19|20)\d mL$/, { timeout: 20_000 });
+  // 換気量の段（下 1/3）の上端に線が張り付いていないこと
+  const clipped = await page.locator('#vent-waves').evaluate((c) => {
+    const cv = c as HTMLCanvasElement, d = cv.getContext('2d')?.getImageData(0, (cv.height * 2) / 3, cv.width, 2).data ?? [];
+    let n = 0;
+    for (let i = 0; i < d.length; i += 4) if ((d[i + 3] ?? 0) > 0) n++;
+    return n;
+  });
+  expect(clipped).toBe(0);
+});
