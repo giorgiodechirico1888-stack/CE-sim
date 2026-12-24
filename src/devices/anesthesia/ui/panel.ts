@@ -1,11 +1,12 @@
 import { PATIENT_PRESETS } from '../../../core/patient/presets';
+import { setDeviceState } from '../../../core/simulation';
 import type { PatientState } from '../../../core/patient/types';
 import { dial } from '../../../portal/dial';
 import type { Session } from '../../../portal/session';
 import { ackButton, alarmClass, alarmKey, alarmList as makeAlarmList, drawAlarms, el, fmt, fmtNear, update, waveCanvas } from '../../../portal/widgets';
 import { minuteStats } from '../../ventilator/engine';
 import {
-  AGENTS, ANES_RANGES, bagPressureCmH2O, manualPinspCmH2O,
+  AGENTS, ANES, ANES_RANGES, absorberRemaining, bagPressureCmH2O, exhaustAbsorber, inspiredCo2MmHg, isMachineMode, manualPinspCmH2O, replaceAbsorber,
   type AnesthesiaMode, type AnesthesiaSettings, type AnesthesiaState, type BagStrength,
 } from '../engine';
 
@@ -17,14 +18,13 @@ import {
 type NumKey = keyof typeof ANES_RANGES;
 interface Field { key: NumKey; label: string; step: number; show?: (m: AnesthesiaMode) => boolean }
 
-const isMachine = (m: AnesthesiaMode) => m === 'VC_CMV' || m === 'PC_CMV';
 const FIELDS: Field[] = [
   { key: 'vtMl', label: '一回換気量 VT [mL]', step: 10, show: (m) => m === 'VC_CMV' },
   { key: 'pinspCmH2O', label: '吸気圧 Pinsp [cmH2O]（大気圧基準）', step: 1, show: (m) => m === 'PC_CMV' },
   { key: 'rrPerMin', label: '換気回数 f [/min]', step: 1, show: (m) => m !== 'SPON' },
   { key: 'ieRatio', label: 'I:E 比（I/E）', step: 0.05, show: (m) => m !== 'SPON' },
-  { key: 'inspPausePct', label: '吸気ポーズ [%]', step: 5, show: isMachine },
-  { key: 'peepCmH2O', label: 'PEEP [cmH2O]', step: 1, show: isMachine },
+  { key: 'inspPausePct', label: '吸気ポーズ [%]', step: 5, show: isMachineMode },
+  { key: 'peepCmH2O', label: 'PEEP [cmH2O]', step: 1, show: isMachineMode },
   { key: 'pmaxCmH2O', label: '気道内圧上限 Pmax [cmH2O]', step: 1 },
   // SPON では押す圧が無く APL は効かないので出さない（絞ると回路内圧が上がる挙動は 6d）
   { key: 'aplCmH2O', label: 'APL 弁 [cmH2O]', step: 5, show: (m) => m === 'MAN' },
@@ -49,8 +49,35 @@ const PRESET_LABELS: Record<string, string> = {
   'adult-normal': '成人・正常肺', 'adult-ards-moderate': '成人・中等症 ARDS', 'adult-copd': '成人・COPD', 'adult-asthma': '成人・喘息',
 };
 const NUMERIC_CODES: Record<string, string[]> = {
-  '最高気道内圧 PIP': ['PAW_HIGH'], '分時換気量 MV': ['MV_LOW', 'APNEA'], '吸入酸素濃度 FiO2': ['FIO2_LOW'],
+  '最高気道内圧 PIP': ['PAW_HIGH', 'PEEP_LOW'], '分時換気量 MV': ['MV_LOW', 'APNEA'], '吸入酸素濃度 FiO2': ['FIO2_LOW', 'O2_SUPPLY_LOW'],
+  '吸気 CO2 FiCO2': ['FICO2_HIGH'],
 };
+/**
+ * 注入できるトラブル（段階 6d）。設定ではなく機器の内部状態を切り替える（人工呼吸器の回路開放と同じ作り）。
+ * 教員が演示で起こすためのもので、実機の操作ではない。
+ */
+const TROUBLES: { id: string; on: string; off: string; is: (s: AnesthesiaState) => boolean; toggle: (s: AnesthesiaState, on: boolean) => AnesthesiaState }[] = [
+  {
+    id: 'disconnect', on: '回路を外す', off: '回路をつなぐ',
+    is: (s) => s.vent.circuitOpen,
+    toggle: (s, on) => ({ ...s, vent: { ...s.vent, circuitOpen: on } }),
+  },
+  {
+    id: 'absorber', on: 'CO2 吸収剤を使い切らせる', off: 'CO2 吸収剤を新品に替える',
+    is: (s) => absorberRemaining(s.circuit) <= 0,
+    toggle: (s, on) => ({ ...s, circuit: on ? exhaustAbsorber(s.circuit) : replaceAbsorber(s.circuit) }),
+  },
+  {
+    id: 'o2supply', on: '酸素の供給を止める', off: '酸素の供給を戻す',
+    is: (s) => s.faults.o2SupplyFailed,
+    toggle: (s, on) => ({ ...s, faults: { ...s.faults, o2SupplyFailed: on } }),
+  },
+  {
+    id: 'o2sensor', on: 'O2 センサーを故障させる', off: 'O2 センサーを直す',
+    is: (s) => s.faults.o2SensorFailed,
+    toggle: (s, on) => ({ ...s, faults: { ...s.faults, o2SensorFailed: on } }),
+  },
+];
 const shortLabel = (label: string) => label.replace(/ ?\[.*$/, '').replace(/（.*$/, '');
 const unitOf = (label: string) => /\[(.*?)\]/.exec(label)?.[1] ?? '';
 // shortcut: 患者の条件の操作は人工呼吸器パネルと同じ作り。気道の機器は同時に 1 台なので、両方が出ることはない
@@ -144,6 +171,30 @@ export function mountAnesthesiaPanel(root: HTMLElement, session: Session, patien
   for (const ev of ['pointerdown', 'keydown'] as const) flushBtn.addEventListener(ev, (e) => { if (e instanceof KeyboardEvent && e.key !== ' ' && e.key !== 'Enter') return; setFlush(true); });
   for (const ev of ['pointerup', 'pointerleave', 'keyup', 'blur'] as const) flushBtn.addEventListener(ev, () => { setFlush(false); });
 
+  // ---- トラブルの注入（段階 6d。教員の演示用で、実機の操作ではない）----
+  const troubleBtns = TROUBLES.map((t) => {
+    const b = el('button', { type: 'button', id: `anes-trouble-${t.id}` });
+    b.addEventListener('click', () => {
+      const on = !t.is(st());
+      session.sim = setDeviceState<AnesthesiaState>(session.sim, 'anesthesia', (s) => t.toggle(s, on));
+      session.note(`トラブル: ${on ? t.on : t.off}`);
+      drawTroubles();
+    });
+    return [t, b] as const;
+  });
+  const drawTroubles = () => {
+    const s = st();
+    for (const [t, b] of troubleBtns) {
+      const on = t.is(s);
+      b.textContent = on ? t.off : t.on;
+      b.setAttribute('aria-pressed', String(on));
+      b.classList.toggle('pending', on);
+    }
+  };
+  const troubleBox = el('details', { id: 'anes-troubles' }, el('summary', { textContent: 'トラブルを起こす（教員用）' }),
+    el('p', { className: 'note', textContent: '演示のために機器の不具合を起こします。実機にこの操作はありません。O2 センサーの故障はアラームを出しません（表示が固まったまま嘘をつくのがこのトラブルです）。' }),
+    el('div', { className: 'vent-modes' }, ...troubleBtns.map(([, b]) => b)));
+
   const drawDraft = () => {
     const now = set();
     const changed = [...FIELDS, ...ALARM_FIELDS].filter((f) => draft[f.key] !== now[f.key]).map((f) => f.key);
@@ -226,9 +277,9 @@ export function mountAnesthesiaPanel(root: HTMLElement, session: Session, patien
         el('div', { className: 'vent-tiles' }, ...tiles.values())),
       el('div', { className: 'vent-keys dial-group' }, read, el('div', { className: 'dial-row' }, minus, knob.knob, plus), confirmBtn, cancelBtn),
       el('div', { className: 'vent-keys hard-keys' }, flushBtn)),
-    errorBox, form,
+    errorBox, form, troubleBox,
     el('details', {}, el('summary', { textContent: '麻酔器の表示についての注意' }),
-      el('p', { className: 'note', textContent: '教育用モデルの計算値です。回路は 1 つの混合槽とみなした近似で、設定範囲・回路容積・バッグを押す強さ・酸素フラッシュの流量・O2 センサーの応答の速さは、いずれも専門家の確認待ちです（docs/medical-review.md MR-025・MR-028〜MR-030）。吸収剤の枯渇、機器のトラブル、始業点検はまだありません。急速酸素供給を押しても、このモデルでは気道内圧は上がりません（実機は用手換気で APL 弁を絞っていると回路が加圧されます）。自発呼吸では APL 弁の効果を表しません。MAC は年齢で補正した呼気終末濃度の倍数で、鎮静の深さを直接示す指標ではありません（麻酔深度モニタはありません）。麻酔薬が血圧を下げる大きさ・圧受容器反射の減弱・自発呼吸の抑制の係数も専門家の確認待ちです（MR-022・MR-023・MR-031）。麻酔薬の取り込みは 1 区画の近似なので、長時間の麻酔での深さの頭打ちと覚醒の遅れ（脂肪への蓄積）は表しません。濃く吸わせても自発呼吸は止まりません。気化器を別の薬に替えると前の薬は瞬時に消えます（実機は数分かけて洗い出します）。吸入麻酔薬濃度のアラームはまだありません。' })),
+      el('p', { className: 'note', textContent: '教育用モデルの計算値です。回路は 1 つの混合槽とみなした近似で、設定範囲・回路容積・バッグを押す強さ・酸素フラッシュの流量・O2 センサーの応答の速さは、いずれも専門家の確認待ちです（docs/medical-review.md MR-025・MR-028〜MR-030）。回路のリークと余剰ガス排除の閉塞、始業点検はまだありません。「CO2 吸収剤の残り」は実機に無い教育用の表示です。実機では吸収剤の変色と缶の発熱で気づきますが、どちらも表していません。O2 センサーの故障は、この教材ではわざとアラームを出しません（実機は O2 測定の異常を技術アラームで知らせます）。酸素の供給が途絶えたときは空気に切り替わりますが、空気の供給も断たれた場合、酸素ボンベ、緊急時の酸素供給は表していません。急速酸素供給を押しても、このモデルでは気道内圧は上がりません（実機は用手換気で APL 弁を絞っていると回路が加圧されます）。自発呼吸では APL 弁の効果を表しません。CO2 吸収剤の容量・破過の進み方・吸気 CO2 と気道内圧下限のアラームの閾値は、いずれも出典が無く専門家の確認待ちです（MR-034）。吸気 CO2 が上がってもモニタのカプノグラムの基線は持ち上がりません（数値の EtCO2 と吸気 CO2 で見てください）。患者の体内の CO2 貯蔵を表していないので、吸収剤が枯れたときの吸気 CO2 と PaCO2 は、実際より速く上がって、実際より低いところで頭打ちになります。回路に CO2 が溜まっても表示の吸入酸素濃度はそのぶん薄まりません。MAC は年齢で補正した呼気終末濃度の倍数で、鎮静の深さを直接示す指標ではありません（麻酔深度モニタはありません）。麻酔薬が血圧を下げる大きさ・圧受容器反射の減弱・自発呼吸の抑制の係数も専門家の確認待ちです（MR-022・MR-023・MR-031）。麻酔薬の取り込みは 1 区画の近似なので、長時間の麻酔での深さの頭打ちと覚醒の遅れ（脂肪への蓄積）は表しません。濃く吸わせても自発呼吸は止まりません。気化器を別の薬に替えると前の薬は瞬時に消えます（実機は数分かけて洗い出します）。吸入麻酔薬濃度のアラームはまだありません。' })),
   );
 
   // ---- 患者の条件（気道の機器は同時に 1 台なので、人工呼吸器パネルとは同時に出ない）----
@@ -256,6 +307,9 @@ export function mountAnesthesiaPanel(root: HTMLElement, session: Session, patien
       case 'APNEA': return `最後の呼吸から ${cur.apneaS} 秒以上たちました`;
       case 'MV_LOW': return `分時換気量 ${fmtNear(ms.MV, cur.mvLoLpm, 1)} L/min（下限 ${cur.mvLoLpm}）`;
       case 'FIO2_LOW': return `O2 センサーの表示 ${fmtNear(s.sensorFo2 * 100, cur.fio2LoPct)} %（下限 ${cur.fio2LoPct}）。新鮮ガスの流量と酸素濃度を確かめてください`;
+      case 'PEEP_LOW': return `直近の呼吸の最高気道内圧 ${fmt(s.vent.circuitOpen ? 0 : s.vent.last?.PIP)} cmH2O が PEEP ＋ ${ANES.peepLowMarginCmH2O.value} cmH2O に届きません。回路の外れ・リーク・新鮮ガス不足を確かめてください`;
+      case 'FICO2_HIGH': return `吸気 CO2 ${fmt(inspiredCo2MmHg(s.circuit), 1)} mmHg（上限 ${ANES.fico2HighMmHg.value}）。循環式回路で吸気に CO2 が残るのは CO2 の再呼吸です（低流量でガスを再呼吸すること自体は正常で、異常なのは CO2 が戻ること）。CO2 吸収剤の残りは ${fmt(absorberRemaining(s.circuit) * 100)} %。実機では一方向弁の不良・吸収剤の偏流・サンプリング系の不具合でも起こります（この教材は吸収剤の消耗だけを表します）`;
+      case 'O2_SUPPLY_LOW': return '酸素の供給が途絶えています。新鮮ガスは空気になり、急速酸素供給も効きません';
       default: return '';
     }
   });
@@ -269,6 +323,8 @@ export function mountAnesthesiaPanel(root: HTMLElement, session: Session, patien
       ['呼吸回数 f', `${fmt(ms.f)} /min`],
       ['吸入酸素濃度 FiO2', `${fmt(s.sensorFo2 * 100)} %`],
       ['EtCO2', `${fmt(g.etco2MmHg)} mmHg`],
+      ['吸気 CO2 FiCO2', `${fmt(inspiredCo2MmHg(s.circuit), 1)} mmHg`],
+      ['CO2 吸収剤の残り（教育用）', `${fmt(absorberRemaining(s.circuit) * 100)} %`],
       ['用手の吸気圧', cur.mode === 'MAN' ? `${manualPinspCmH2O(cur)} cmH2O` : '–'],
       [`吸気麻酔薬濃度 Fi(${AGENTS[s.agent.agent].label})`, `${fmt(s.agent.inspiredPct, 2)} Vol%`],
       [`呼気終末濃度 Et(${AGENTS[s.agent.agent].label})`, `${fmt(s.agent.alveolarPct, 2)} Vol%`],
@@ -293,9 +349,10 @@ export function mountAnesthesiaPanel(root: HTMLElement, session: Session, patien
       for (const [k, input] of inputs) input.value = String(draft[k]);
     },
     onTick: () => { const s = st().vent; waves.push(s.Paw, s.Qm * 60, s.volTrace); },
-    onFrame: () => { waves.draw(); drawNumbers(); },
+    onFrame: () => { waves.draw(); drawNumbers(); drawTroubles(); },
   });
   resetDraft();
+  drawTroubles();
   // 「すべての設定」の入力欄を下書きに合わせる
   for (const [k, input] of inputs) input.value = String(draft[k]);
   // O2 フラッシュは押している間だけなので、既定（押していない）に戻しておく

@@ -20,6 +20,9 @@ import type { Agent } from './vaporizer';
 export type AnesthesiaMode = 'VC_CMV' | 'PC_CMV' | 'MAN' | 'SPON';
 export type BagStrength = 'weak' | 'mid' | 'strong';
 
+/** 機器が換気するモードか（用手換気・自発呼吸では PEEP の設定も吸気ポーズも使わない） */
+export const isMachineMode = (m: AnesthesiaMode) => m === 'VC_CMV' || m === 'PC_CMV';
+
 /**
  * 人工呼吸器エンジンにバックアップ換気を始めさせないための無呼吸時間 s。
  * エンジンが apneaS を使うのは PSV のバックアップ移行（ventilator.ts の stepVentilator）と
@@ -110,7 +113,7 @@ export function toVentSettings(set: AnesthesiaSettings): VentSettings {
     pinspCmH2O: set.mode === 'MAN' ? manualPinspCmH2O(set) : set.pinspCmH2O,
     psCmH2O: 0,
     // 用手換気と自発呼吸では、呼気の圧は APL 弁とバッグで決まる。PEEP の設定は器械換気のときだけ使う
-    peepCmH2O: set.mode === 'VC_CMV' || set.mode === 'PC_CMV' ? set.peepCmH2O : 0,
+    peepCmH2O: isMachineMode(set.mode) ? set.peepCmH2O : 0,
     // 器械換気（VC/PC-CMV）は時間トリガだけにする（Atlan のトリガ仕様は未確認）。最大値にして患者トリガを無効にする。
     // 自発呼吸モードでは患者の吸気を拾わないと換気を数えられないので、人工呼吸器と同じ感度に戻す
     // （弱い吸気努力・高い気道抵抗では 15 L/min に届かず、呼吸しているのに無呼吸と表示されてしまう）

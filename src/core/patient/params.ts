@@ -18,6 +18,7 @@ export const PHYSIOLOGY = {
   paco2MinMmHg: p(15, 'mmHg', 'unverified_placeholder', 'クリップ下限（VS targets()）'),
   paco2MaxMmHg: p(150, 'mmHg', 'unverified_placeholder', 'クリップ上限（VS targets()）'),
   alveolarGasConstMmHg: p(713, 'mmHg', 'edu_model', '肺胞気式 (760−47)（VS targets()）'),
+  defaultVco2MlPerMin: p(200, 'mL/min', 'unverified_placeholder', '患者に二酸化炭素産生量の指定が無いときの既定。vent-sim targets() が直に書いていた 200 を名前のある定数にしたもので、出典は確認していない（MR-007 の代謝固定と同じ扱い）'),
   respiratoryQuotient: p(0.8, '-', 'edu_model', '肺胞気式の呼吸商（VS targets()）'),
   pao2FloorMmHg: p(20, 'mmHg', 'unverified_placeholder', 'PAO2 の下限（VS targets()）'),
   hemoglobinGPerDl: p(14, 'g/dL', 'edu_model', 'HB（VS HB・sat()）'),
