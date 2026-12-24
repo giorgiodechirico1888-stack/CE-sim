@@ -68,6 +68,16 @@ describe('validateRegistries の検出力', () => {
     expect(validateRegistries(r).join()).toMatch(/scenario ards-peep-titration: \/status/);
   });
 
+  it('checklist の設定キーの綴り違いを検出する（書籍検証 第13回）', () => {
+    const r = base();
+    const key = 'scenarios/ards-peep-titration.json';
+    const f = r.scenarioFiles[key] as { checklist: { event: string }[] };
+    // peepCmH2O の O を数字の 0 に。以前は実行時にも気づけず、avoid 項目なら黙って満点になった
+    const checklist = f.checklist.map((c) => ({ ...c, event: c.event.replace('ventilator.peepCmH2O', 'ventilator.peepCmH20') }));
+    r.scenarioFiles = { ...r.scenarioFiles, [key]: { ...f, checklist } };
+    expect(validateRegistries(r).join()).toMatch(/settings に無い/);
+  });
+
   it('存在しない患者プリセットを検出する', () => {
     const r = base();
     const key = 'scenarios/ards-peep-titration.json';

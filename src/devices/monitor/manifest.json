@@ -28,6 +28,7 @@
     { "code": "TEMP_LOW", "priority": "medium", "source": "PatientMonitor-sim js/alarms.js" },
     { "code": "TEMP_HIGH", "priority": "medium", "source": "PatientMonitor-sim js/alarms.js" }
   ],
+  "settings": ["limits"],
   "specStatus": "edu_model",
   "origin": "PatientMonitor-sim@main (46fab0a)",
   "disclaimer": "教育用モデル。実機の挙動・数値を保証しない。"

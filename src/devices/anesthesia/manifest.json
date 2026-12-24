@@ -16,6 +16,7 @@
     { "code": "MV_LOW", "priority": "high", "source": "分時換気量下限。Atlan は開始後 45 秒の抑止があるが未実装（MR-027）" },
     { "code": "FIO2_LOW", "priority": "high", "source": "吸入酸素濃度下限。既定 30%（『TEXT 麻酔・蘇生学 改訂4版』PDF p.220。Atlan の既定値は未確認、MR-029）" }
   ],
+  "settings": ["mode", "vtMl", "rrPerMin", "ieRatio", "inspPausePct", "pinspCmH2O", "peepCmH2O", "pmaxCmH2O", "freshGasFlowLpm", "freshGasO2Pct", "mvLoLpm", "apneaS", "fio2LoPct", "bagStrength", "aplCmH2O", "o2Flush", "sevofluranePct", "desfluranePct"],
   "specStatus": "unverified_placeholder",
   "origin": "atlan-sim@d86fd3f（回路モデルの考え方。コードは CE-sim 向けに書き直し）",
   "disclaimer": "教育用モデル。実機の挙動・数値を保証しない。"
