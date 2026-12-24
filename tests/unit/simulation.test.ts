@@ -6,6 +6,8 @@ import type { DeviceEvent, DeviceModule } from '../../src/core/device';
 import { loadRegistries } from '../../src/core/registry/load';
 import ventManifest from '../../src/devices/ventilator/manifest.json';
 import monitorManifest from '../../src/devices/monitor/manifest.json';
+import anesthesia, { DEFAULT_ANESTHESIA_SETTINGS } from '../../src/devices/anesthesia/engine';
+import anesManifest from '../../src/devices/anesthesia/manifest.json';
 import monitor, { DEFAULT_MONITOR_SETTINGS } from '../../src/devices/monitor/engine';
 import ventilator, { ventAlarms, DEFAULT_SETTINGS, initVentState, minuteVA, releaseBackup, validateVentSettings, type BreathRecord, type VentSettings, type VentState } from '../../src/devices/ventilator/engine';
 
@@ -325,18 +327,15 @@ describe('PEEP圧低下（教員判断 2026-12-23: PEEP を変えた後の最初
 
 describe('気道の機器の排他（exclusiveGroup）', () => {
   const p = createPatient('adult-normal');
-  // 麻酔器はまだ無いので、人工呼吸器を気道の 2 台目・3 台目に見立てる（6a で本物の麻酔器に差し替える）
-  const fakeAirway = (id: string) => ({ ...ventilator, id });
-
-  it('同じ排他グループの機器を 2 台つなぐと、グループ名と機器名を挙げて拒否する', () => {
-    expect(() => prepare(p, [attach(ventilator, p, DEFAULT_SETTINGS), attach(fakeAirway('anesthesia'), p, DEFAULT_SETTINGS)]))
+  it('人工呼吸器と麻酔器を同時につなぐと、グループ名と機器名を挙げて拒否する', () => {
+    expect(() => prepare(p, [attach(ventilator, p, DEFAULT_SETTINGS), attach(anesthesia, p, DEFAULT_ANESTHESIA_SETTINGS)]))
       .toThrow(/airway.*ventilator.*anesthesia/);
   });
 
   it('3 台のときは 3 台とも文言に出る', () => {
-    const devices = ['anesthesia', 'anesthesia2'].map((id) => attach(fakeAirway(id), p, DEFAULT_SETTINGS));
-    expect(() => prepare(p, [attach(ventilator, p, DEFAULT_SETTINGS), ...devices]))
-      .toThrow(/ventilator・anesthesia・anesthesia2/);
+    const third = attach({ ...ventilator, id: 'ventilator2' }, p, DEFAULT_SETTINGS);
+    expect(() => prepare(p, [attach(ventilator, p, DEFAULT_SETTINGS), attach(anesthesia, p, DEFAULT_ANESTHESIA_SETTINGS), third]))
+      .toThrow(/ventilator・anesthesia・ventilator2/);
   });
 
   it('排他グループが違う機器は同時につなげる', () => {
@@ -347,6 +346,7 @@ describe('気道の機器の排他（exclusiveGroup）', () => {
   const modules: [DeviceModule<never, never>, { exclusiveGroup?: string }][] = [
     [ventilator as unknown as DeviceModule<never, never>, ventManifest as { exclusiveGroup?: string }],
     [monitor as unknown as DeviceModule<never, never>, monitorManifest as { exclusiveGroup?: string }],
+    [anesthesia as unknown as DeviceModule<never, never>, anesManifest as { exclusiveGroup?: string }],
   ];
 
   it.each(modules)('$id のモジュールと manifest で排他グループが一致する', (module, manifest) => {

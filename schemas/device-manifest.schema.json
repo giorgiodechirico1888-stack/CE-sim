@@ -13,7 +13,7 @@
     "category": { "enum": ["respiratory", "monitoring", "cardiac", "blood-purification", "infusion", "anesthesia", "other"] },
     "entry": { "type": "string", "description": "DeviceModule を default export する TS モジュール（src からの相対パス）" },
     "ui": { "type": "string", "description": "UI パネルのモジュール" },
-    "patientStateRange": { "type": "string", "description": "対応する PatientState の semver 範囲", "default": "^0.1.0" },
+    "patientStateRange": { "type": "string", "description": "対応する PatientState の semver 範囲", "default": "^0.2.0" },
     "reads": { "type": "array", "items": { "type": "string" }, "description": "読む PatientState のパス（例: gasExchange.spo2Pct）" },
     "writes": { "type": "array", "items": { "type": "string" }, "description": "effects として書くパス。書き込み権表と照合" },
     "exclusiveGroup": { "type": "string", "description": "同時に 1 台だけ有効なグループ（例: airway）" },

@@ -1,13 +1,13 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "ce-sim/patient-state/0.1.0",
+  "$id": "ce-sim/patient-state/0.2.0",
   "title": "PatientState (DRAFT)",
   "description": "全シミュレータが共有する仮想患者状態。単位はフィールド名に含める。生理状態のみを持ち、機器設定・アラーム閾値は含めない。",
   "type": "object",
   "required": ["schemaVersion", "tMs", "demographics", "respiratory", "gasExchange", "circulation", "cardiacElectrical"],
   "additionalProperties": false,
   "properties": {
-    "schemaVersion": { "const": "0.1.0" },
+    "schemaVersion": { "const": "0.2.0" },
     "tMs": { "type": "integer", "minimum": 0, "description": "シミュレーション時刻（シナリオ開始からの ms）" },
     "demographics": {
       "type": "object",
@@ -51,7 +51,7 @@
       "type": "object",
       "required": ["fio2", "paco2MmHg", "pao2MmHg", "spo2Pct", "etco2MmHg"],
       "properties": {
-        "fio2": { "type": "number", "minimum": 0.21, "maximum": 1.0 },
+        "fio2": { "type": "number", "minimum": 0, "maximum": 1.0, "description": "測定値。麻酔器の低流量では回路の酸素が室内気より薄くなるので下限は設けない。生理モデルへ渡す入力の下限は別（PHYSIOLOGY.minFio2、MR-024）" },
         "paco2MmHg": { "type": "number", "minimum": 0 },
         "pao2MmHg": { "type": "number", "minimum": 0 },
         "spo2Pct": { "type": "number", "minimum": 0, "maximum": 100 },

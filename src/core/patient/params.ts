@@ -57,7 +57,10 @@ export const PHYSIOLOGY = {
   tauPao2S: p(25, 's', 'unverified_placeholder', 'relax() k(25)（VS relax()）'),
   tauCirculationS: p(10, 's', 'unverified_placeholder', 'relax() k(10)（VS relax()）'),
   settleIterations: p(60, '回', 'edu_model', '開始時の定常化の反復回数（VS settleGas()）'),
+  // 無呼吸の脱飽和（MR-009）と麻酔器の回路のガス収支（MR-028）で使う。覚醒安静時の値で、麻酔中は下がる（MR-007 の延長）
   apneaVo2MlPerMin: p(250, 'mL/min', 'spec_verified', 'CE-sim 追加（MR-009）: 成人の安静時酸素消費量。『呼吸・循環ダイナミズム』PDF p.35、『TEXT 麻酔・蘇生学 改訂4版』PDF p.224'),
   apneaFrcMl: p(2400, 'mL', 'unverified_placeholder', 'CE-sim 追加（MR-009）: 無呼吸中の O2 貯蔵とする FRC。資料の代表値は 2000〜2500 mL（『新 人工呼吸器ケアのすべてがわかる本』PDF p.382、『臨床工学 集中治療学』PDF p.111）、仰臥位で 0.7〜0.8 L 減り ARDS では著減（『呼吸・循環ダイナミズム』PDF p.26）。要専門家確認'),
+  // MR-024（教員判断 2026-12-24）: 低流量麻酔で回路の酸素が薄まる状況を見せるため、0.21 から広げた
+  minFio2: p(0.1, '-', 'unverified_placeholder', 'CE-sim 追加（MR-024）: 生理モデルへ渡せる FiO2 の下限。PAO2 の床 20 mmHg のため、これ未満はどれも同じ絵になる。要専門家確認'),
   apneaPaco2RiseMmHgPerS: p(0.05, 'mmHg/s', 'spec_verified', '無呼吸時 約 3 mmHg/min（正常体温、『The ICU Book』PDF p.676）。教員判断 2026-12-23 で VS relax() の 0.1 から変更（MR-004）'),
 } as const satisfies Record<string, Param>;

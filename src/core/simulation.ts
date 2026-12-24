@@ -1,5 +1,6 @@
 import type { Alarm, DeviceEffects, DeviceEvent, DeviceModule } from './device';
 import { TICK_MS } from './clock/clock';
+import { PHYSIOLOGY } from './patient/params';
 import { settlePhysiology, stepPhysiology, type PhysiologyInputs } from './patient/physiology';
 import type { PatientState } from './patient/types';
 
@@ -57,7 +58,9 @@ function physiologyInputs(effects: DeviceEffects[]): PhysiologyInputs {
   for (const k of need) if (i[k] === undefined) throw new Error(`生理入力 ${k} が無い`);
   for (const [k, v] of Object.entries(i)) if (typeof v === 'number' && !Number.isFinite(v)) throw new Error(`生理入力 ${k} が有限でない: ${v}`);
   const fio2 = i.fio2 ?? NaN;
-  if (!(fio2 >= 0.21 && fio2 <= 1)) throw new Error(`FiO2 が範囲外: ${fio2}`);
+  // 下限は室内気の 0.21 ではなく PHYSIOLOGY.minFio2（MR-024）。麻酔器の低流量では回路の酸素が室内気より薄くなる
+  const minFio2 = PHYSIOLOGY.minFio2.value;
+  if (!(fio2 >= minFio2 && fio2 <= 1)) throw new Error(`FiO2 が範囲外: ${fio2}（${minFio2}〜1）`);
   return i as PhysiologyInputs;
 }
 

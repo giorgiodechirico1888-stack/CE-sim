@@ -6,7 +6,7 @@
   "category": "respiratory",
   "entry": "devices/ventilator/engine/index.ts",
   "ui": "devices/ventilator/ui/panel.ts",
-  "patientStateRange": "^0.1.0",
+  "patientStateRange": "^0.2.0",
   "reads": ["respiratory", "gasExchange.paco2MmHg", "circulation.mapMmHg"],
   "writes": ["respiratory.pawCmH2O", "respiratory.flowLps", "respiratory.volumeAboveFrcMl", "respiratory.autoPeepCmH2O", "gasExchange.fio2", "gasExchange.etco2MmHg"],
   "exclusiveGroup": "airway",

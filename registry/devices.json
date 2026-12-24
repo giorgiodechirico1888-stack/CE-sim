@@ -3,7 +3,7 @@
   "devices": [
     { "id": "ventilator", "manifest": "src/devices/ventilator/manifest.json", "enabled": true, "order": 10, "origin": "vent-sim" },
     { "id": "monitor", "manifest": "src/devices/monitor/manifest.json", "enabled": true, "order": 90, "origin": "PatientMonitor-sim" },
-    { "id": "anesthesia", "manifest": "src/devices/anesthesia/manifest.json", "enabled": false, "order": 10, "origin": "atlan-sim" },
+    { "id": "anesthesia", "manifest": "src/devices/anesthesia/manifest.json", "enabled": true, "order": 10, "origin": "atlan-sim" },
     { "id": "pacemaker", "manifest": "src/devices/pacemaker/manifest.json", "enabled": false, "order": 20, "origin": "pacemaker-simulator" },
     { "id": "ecg12", "manifest": "src/devices/ecg12/manifest.json", "enabled": false, "order": 80, "origin": "ECG-sim" },
     { "id": "infusion-pump", "manifest": "src/devices/infusion-pump/manifest.json", "enabled": false, "order": 30, "origin": "IP-sim" },
