@@ -19,6 +19,13 @@ export const ANES = {
   // O2 フラッシュと O2 センサー（段階 6b）
   o2FlushLpm: p(50, 'L/min', 'unverified_placeholder', '急速酸素供給（O2 フラッシュ）の流量。Atlan の値は未確認（MR-030、要専門家確認）'),
   o2SensorTauS: p(10, 's', 'unverified_placeholder', 'O2 センサーの応答の時定数（一次遅れ。T90 ≒ 23 s）。ガルバニ電池式を想定したが、方式も実機の応答時間も未確認（MR-030、要専門家確認）'),
+  // 気化器と揮発性麻酔薬（段階 6c）
+  macReferenceAgeY: p(40, '歳', 'edu_model', 'MAC の基準年齢。年齢補正は 40 歳を基準に表す慣行（Mapleson 型。教員判断 2026-12-24 §6-13、MR-031）'),
+  macPerDecadeFraction: p(0.072, '-', 'spec_verified', '年齢が 10 歳上がると MAC が減る割合。『TEXT 麻酔・蘇生学 改訂4版』PDF p.200（セボフルランの値。デスフルランにも同じ割合を当てている。MR-031）'),
+  agentTissueVolumeL: p(40, 'L', 'unverified_placeholder', '麻酔薬が溶け込む血液・組織の実効容積（血液量 約 5 L ではなく、取り込みの速さを合わせるための実効値）。これに血液／ガス分配係数を掛けた分と機能的残気量の和を患者側の 1 区画とする。出典は無く、立ち上がりの時定数を支配する値（MR-031、要専門家確認）'),
+  macEffortFractionPerMac: p(0.4, '/MAC', 'unverified_placeholder', '1 MAC あたり自発吸気努力が下がる割合。揮発性麻酔薬は用量依存性に換気を抑制する（『TEXT 麻酔・蘇生学 改訂4版』PDF p.201）。係数は教育用の仮値（MR-031、要専門家確認）'),
+  macRrFractionPerMac: p(0.15, '/MAC', 'unverified_placeholder', '1 MAC あたり自発呼吸回数が上がる割合（一回換気量の低下を一部だけ補い、分時換気量は下がる）。係数は教育用の仮値（MR-031、要専門家確認）'),
+  macEffectCapMac: p(2, 'MAC', 'edu_model', '自発呼吸の抑制の頭打ち（循環への作用と同じ頭打ちに合わせる。教員判断 2026-12-24 §6-3）'),
   // アラーム
   fio2LowPct: p(30, '%', 'unverified_placeholder', '吸入酸素濃度の下限アラーム。麻酔器は警報付き酸素濃度計を備え、吸入酸素濃度が低いと警報する（『TEXT 麻酔・蘇生学 改訂4版』PDF p.220）。30% という数値自体に出典は無く、Atlan の工場出荷時の値も未確認（MR-029、教員の事後確認待ち）。新鮮ガス O2 を 21〜29% にするときは、この下限も下げないと鳴り続ける'),
   maxInspPauseS: p(2, 's', 'unverified_placeholder', '吸気ポーズの上限。人工呼吸器エンジンの EIP の検証済み範囲（VS DEF.EIP 0〜2 s）に合わせる'),
@@ -46,5 +53,7 @@ export const ANES_RANGES = {
   apneaS: [5, 60, '人工呼吸器と同じ（Evita V800 DMC-106111 p.10 Tapn）。Atlan の範囲は未確認'],
   // 下限を室内気より低くすると、最後の砦としての酸素濃度監視が実質無効になる。O2 センサーの較正は外気 21%（『TEXT 麻酔・蘇生学 改訂4版』PDF p.218）
   aplCmH2O: [5, 70, 'APL 弁の設定範囲（取扱説明書 p.282。atlan-sim の記録で、原本は未照合。MR-025）。刻み 5 cmH2O は教員判断 2026-12-24'],
+  sevofluranePct: [0, 8, 'セボフルラン気化器の濃度調節ダイアル（『気化器取扱説明書』PDF p.151 の出力濃度図が 8 Vol% まで）'],
+  desfluranePct: [0, 18, 'デスフルラン気化器の濃度調節ダイアル 2〜18 Vol%（『気化器(デスフルラン)取扱説明書』PDF p.16・p.100）。0 は気化器オフ'],
   fio2LoPct: [21, 100, '吸入酸素濃度の下限アラームの設定範囲（未確認の仮値。下限は室内気の 21%）'],
 } as const satisfies Record<string, [min: number, max: number, source: string]>;

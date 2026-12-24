@@ -5,12 +5,12 @@ import type { Session } from '../../../portal/session';
 import { ackButton, alarmClass, alarmKey, alarmList as makeAlarmList, drawAlarms, el, fmt, fmtNear, update, waveCanvas } from '../../../portal/widgets';
 import { minuteStats } from '../../ventilator/engine';
 import {
-  ANES_RANGES, bagPressureCmH2O, manualPinspCmH2O,
+  AGENTS, ANES_RANGES, bagPressureCmH2O, manualPinspCmH2O,
   type AnesthesiaMode, type AnesthesiaSettings, type AnesthesiaState, type BagStrength,
 } from '../engine';
 
 /**
- * 麻酔器の画面（[設計案 04](../../../../docs/04-anesthesia-design.md) 段階 6b）。
+ * 麻酔器の画面（[設計案 04](../../../../docs/04-anesthesia-design.md) 段階 6c）。
  * 人工呼吸器パネルと同じ作り（タイルを選ぶ → ダイヤルで変える → 確定）。計算はエンジンで、ここは操作と描画だけ（不変条件 5）。
  * 用語は『臨床工学講座』と『TEXT 麻酔・蘇生学』に合わせる。
  */
@@ -30,6 +30,10 @@ const FIELDS: Field[] = [
   { key: 'aplCmH2O', label: 'APL 弁 [cmH2O]', step: 5, show: (m) => m === 'MAN' },
   { key: 'freshGasFlowLpm', label: '新鮮ガス流量 [L/min]', step: 0.5 },
   { key: 'freshGasO2Pct', label: '新鮮ガス酸素濃度 [%]', step: 5 },
+  // 気化器は 2 連インターロックで同時に 1 つしか開けられない（両方 0 より大きいとエラーになる）
+  { key: 'sevofluranePct', label: 'セボフルラン気化器 [Vol%]', step: 0.2 },
+  // 0 から 1 Vol% には入れない（実機は 0 の次が 2 Vol%）ので刻みを 2 にする
+  { key: 'desfluranePct', label: 'デスフルラン気化器 [Vol%]', step: 2 },
 ];
 const ALARM_FIELDS: Field[] = [
   { key: 'mvLoLpm', label: '分時換気量下限 [L/min]', step: 0.5 },
@@ -224,7 +228,7 @@ export function mountAnesthesiaPanel(root: HTMLElement, session: Session, patien
       el('div', { className: 'vent-keys hard-keys' }, flushBtn)),
     errorBox, form,
     el('details', {}, el('summary', { textContent: '麻酔器の表示についての注意' }),
-      el('p', { className: 'note', textContent: '教育用モデルの計算値です。回路は 1 つの混合槽とみなした近似で、設定範囲・回路容積・バッグを押す強さ・酸素フラッシュの流量・O2 センサーの応答の速さは、いずれも専門家の確認待ちです（docs/medical-review.md MR-025・MR-028〜MR-030）。気化器と麻酔薬、吸収剤の枯渇、機器のトラブル、始業点検はまだありません。急速酸素供給を押しても、このモデルでは気道内圧は上がりません（実機は用手換気で APL 弁を絞っていると回路が加圧されます）。自発呼吸では APL 弁の効果を表しません。' })),
+      el('p', { className: 'note', textContent: '教育用モデルの計算値です。回路は 1 つの混合槽とみなした近似で、設定範囲・回路容積・バッグを押す強さ・酸素フラッシュの流量・O2 センサーの応答の速さは、いずれも専門家の確認待ちです（docs/medical-review.md MR-025・MR-028〜MR-030）。吸収剤の枯渇、機器のトラブル、始業点検はまだありません。急速酸素供給を押しても、このモデルでは気道内圧は上がりません（実機は用手換気で APL 弁を絞っていると回路が加圧されます）。自発呼吸では APL 弁の効果を表しません。MAC は年齢で補正した呼気終末濃度の倍数で、鎮静の深さを直接示す指標ではありません（麻酔深度モニタはありません）。麻酔薬が血圧を下げる大きさ・圧受容器反射の減弱・自発呼吸の抑制の係数も専門家の確認待ちです（MR-022・MR-023・MR-031）。麻酔薬の取り込みは 1 区画の近似なので、長時間の麻酔での深さの頭打ちと覚醒の遅れ（脂肪への蓄積）は表しません。濃く吸わせても自発呼吸は止まりません。気化器を別の薬に替えると前の薬は瞬時に消えます（実機は数分かけて洗い出します）。吸入麻酔薬濃度のアラームはまだありません。' })),
   );
 
   // ---- 患者の条件（気道の機器は同時に 1 台なので、人工呼吸器パネルとは同時に出ない）----
@@ -266,6 +270,9 @@ export function mountAnesthesiaPanel(root: HTMLElement, session: Session, patien
       ['吸入酸素濃度 FiO2', `${fmt(s.sensorFo2 * 100)} %`],
       ['EtCO2', `${fmt(g.etco2MmHg)} mmHg`],
       ['用手の吸気圧', cur.mode === 'MAN' ? `${manualPinspCmH2O(cur)} cmH2O` : '–'],
+      [`吸気麻酔薬濃度 Fi(${AGENTS[s.agent.agent].label})`, `${fmt(s.agent.inspiredPct, 2)} Vol%`],
+      [`呼気終末濃度 Et(${AGENTS[s.agent.agent].label})`, `${fmt(s.agent.alveolarPct, 2)} Vol%`],
+      ['MAC', `${fmt(g.anesthetic?.mac, 2)}`],
     ];
     update(numerics, items.join() + alarmKey(session, 'anesthesia'), () => items.map(([k, v]) =>
       el('div', { className: alarmClass(session, 'anesthesia', NUMERIC_CODES[k] ?? []) }, el('dt', { textContent: k }), el('dd', { textContent: v }))));

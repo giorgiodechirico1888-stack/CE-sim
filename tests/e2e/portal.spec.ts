@@ -574,6 +574,17 @@ test('麻酔器: 選ぶと画面が切り替わり、用手換気・酸素フラ
   await expect(value('吸入酸素濃度 FiO2')).toHaveText(/^(8\d|9\d|100) %$/);
   await expect(page.locator('#action-list')).toContainText('急速酸素供給（O2 フラッシュ）を押しました');
 
+  // 気化器: セボフルランを開けると麻酔薬濃度と MAC が上がり、2 つ同時には開けられない
+  await page.getByLabel('新鮮ガス流量 [L/min]').fill('6');
+  await page.getByLabel('セボフルラン気化器 [Vol%]').fill('2');
+  await page.getByRole('button', { name: '設定を適用' }).click();
+  await advance(page, 300_000);
+  await expect(value('MAC')).toHaveText(/^(0\.[3-9]|1\.\d)\d?$/);
+  await expect(value('呼気終末濃度 Et(セボフルラン)')).toHaveText(/^[01]\.\d+ Vol%$/);
+  await page.getByLabel('デスフルラン気化器 [Vol%]').fill('6');
+  await page.getByRole('button', { name: '設定を適用' }).click();
+  await expect(page.locator('#anes-errors')).toContainText('インターロック');
+
   // 人工呼吸器に戻すと麻酔器の画面は消え、時間の進みは 1 つ分のまま（前の Session が走り続けない）
   await page.getByLabel('気道の機器（同時に 1 台）').selectOption('ventilator');
   await expect(page.locator('#anes-numerics')).toHaveCount(0);
