@@ -21,6 +21,15 @@ describe('validateRegistries の検出力', () => {
     expect(validateRegistries(r).join()).toMatch(/monitor.*manifest/);
   });
 
+  it('シナリオが同じ排他グループの機器を 2 台要求したら検出する', () => {
+    const r = base();
+    r.manifests['src/devices/monitor/manifest.json'] = {
+      ...(r.manifests['src/devices/monitor/manifest.json'] as object),
+      exclusiveGroup: 'airway',
+    };
+    expect(validateRegistries(r).join()).toMatch(/airway の機器は同時に 1 台だけ/);
+  });
+
   it('排他グループ外の書き込み衝突を検出する', () => {
     const r = base();
     r.manifests['src/devices/monitor/manifest.json'] = {

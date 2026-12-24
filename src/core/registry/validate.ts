@@ -113,8 +113,18 @@ export function validateRegistries(input: {
     for (const dev of Object.keys(sc.initialDeviceSettings ?? {})) {
       if (!sc.requires.devices.includes(dev)) errors.push(`scenario ${s.id}: initialDeviceSettings の ${dev} が requires.devices に無い`);
     }
+    // 同じ排他グループの機器は同時に使えない（実行時に prepare が拒否するので、教材の投入前にここで止める）
+    const groups = new Map<string, string[]>();
     for (const dev of sc.requires.devices) {
-      if (!enabled.has(dev)) errors.push(`scenario ${s.id}: 機器 ${dev} が未登録または無効`);
+      const m = enabled.get(dev);
+      if (!m) {
+        errors.push(`scenario ${s.id}: 機器 ${dev} が未登録または無効`);
+        continue;
+      }
+      if (m.exclusiveGroup) groups.set(m.exclusiveGroup, [...(groups.get(m.exclusiveGroup) ?? []), dev]);
+    }
+    for (const [group, ids] of groups) {
+      if (ids.length > 1) errors.push(`scenario ${s.id}: ${group} の機器は同時に 1 台だけ（${ids.join('・')}）`);
     }
   }
   return errors;

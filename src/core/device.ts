@@ -22,6 +22,8 @@ export interface DeviceEffects {
 
 export interface DeviceModule<State, Settings> {
   id: string;
+  /** 同時に 1 台しか使えないグループ（manifest の exclusiveGroup と一致させる。例: airway） */
+  exclusiveGroup?: string;
   init(patient: PatientState, settings: Settings): State;
   /** 設定の検査（信頼境界）。エラー文字列の配列 */
   validate?(settings: Settings): string[];

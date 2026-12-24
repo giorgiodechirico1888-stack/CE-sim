@@ -2,7 +2,11 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { createPatient } from '../../src/core/patient/presets';
 import { attach, prepare, setDeviceSettings, setDeviceState, tick, type Simulation } from '../../src/core/simulation';
-import type { DeviceEvent } from '../../src/core/device';
+import type { DeviceEvent, DeviceModule } from '../../src/core/device';
+import { loadRegistries } from '../../src/core/registry/load';
+import ventManifest from '../../src/devices/ventilator/manifest.json';
+import monitorManifest from '../../src/devices/monitor/manifest.json';
+import monitor, { DEFAULT_MONITOR_SETTINGS } from '../../src/devices/monitor/engine';
 import ventilator, { ventAlarms, DEFAULT_SETTINGS, initVentState, minuteVA, releaseBackup, validateVentSettings, type BreathRecord, type VentSettings, type VentState } from '../../src/devices/ventilator/engine';
 
 const start = (preset: string, s: Partial<VentSettings> = {}) => {
@@ -316,5 +320,41 @@ describe('PEEP圧低下（教員判断 2026-12-23: PEEP を変えた後の最初
     const has = (x: BreathRecord) => ventAlarms({ ...s, last: x }, DEFAULT_SETTINGS).some((a) => a.code === 'PEEP_LOW');
     expect(has(last(DEFAULT_SETTINGS.peepCmH2O))).toBe(true);
     expect(has(last(DEFAULT_SETTINGS.peepCmH2O - 3))).toBe(false);
+  });
+});
+
+describe('気道の機器の排他（exclusiveGroup）', () => {
+  const p = createPatient('adult-normal');
+  // 麻酔器はまだ無いので、人工呼吸器を気道の 2 台目・3 台目に見立てる（6a で本物の麻酔器に差し替える）
+  const fakeAirway = (id: string) => ({ ...ventilator, id });
+
+  it('同じ排他グループの機器を 2 台つなぐと、グループ名と機器名を挙げて拒否する', () => {
+    expect(() => prepare(p, [attach(ventilator, p, DEFAULT_SETTINGS), attach(fakeAirway('anesthesia'), p, DEFAULT_SETTINGS)]))
+      .toThrow(/airway.*ventilator.*anesthesia/);
+  });
+
+  it('3 台のときは 3 台とも文言に出る', () => {
+    const devices = ['anesthesia', 'anesthesia2'].map((id) => attach(fakeAirway(id), p, DEFAULT_SETTINGS));
+    expect(() => prepare(p, [attach(ventilator, p, DEFAULT_SETTINGS), ...devices]))
+      .toThrow(/ventilator・anesthesia・anesthesia2/);
+  });
+
+  it('排他グループが違う機器は同時につなげる', () => {
+    expect(() => prepare(p, [attach(ventilator, p, DEFAULT_SETTINGS), attach(monitor, p, DEFAULT_MONITOR_SETTINGS)])).not.toThrow();
+  });
+
+  // 機器を足したらこの表にも 1 行足す。足し忘れると、モジュール側の書き忘れを誰も検出できない
+  const modules: [DeviceModule<never, never>, { exclusiveGroup?: string }][] = [
+    [ventilator as unknown as DeviceModule<never, never>, ventManifest as { exclusiveGroup?: string }],
+    [monitor as unknown as DeviceModule<never, never>, monitorManifest as { exclusiveGroup?: string }],
+  ];
+
+  it.each(modules)('$id のモジュールと manifest で排他グループが一致する', (module, manifest) => {
+    expect(module.exclusiveGroup).toBe(manifest.exclusiveGroup);
+  });
+
+  it('有効な機器がすべて上の表にある', () => {
+    const enabled = loadRegistries().devices.filter((d) => d.enabled).map((d) => d.id);
+    expect(modules.map(([m]) => m.id).sort()).toEqual(enabled.sort());
   });
 });
