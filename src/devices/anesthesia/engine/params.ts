@@ -11,6 +11,14 @@ export const ANES = {
   circuitVolumeL: p(4, 'L', 'unverified_placeholder', '回路の混合容積（吸収剤キャニスタ・ベローズを含む 1 つの混合槽とみなす）。atlan-sim CIRCUIT_MODEL.circuitVolumeL から引き継いだが、実機資料の裏づけは無い（MR-028、要専門家確認）'),
   roomAirO2Fraction: p(0.21, '-', 'spec_verified', '室内気の酸素濃度'),
   minMinuteVolumeLpm: p(0.25, 'L/min', 'unverified_placeholder', '回路のガス収支で 0 除算を避ける分時換気量の下限（人工呼吸器 VENT.minVentilationLpm と同じ値）'),
+  // 用手換気（段階 6b。教員判断 2026-12-24 §6-10。値は MR-025 で要専門家確認）
+  bagWeakCmH2O: p(8, 'cmH2O', 'edu_model', 'バッグを弱く押したときの吸気圧'),
+  bagMidCmH2O: p(12, 'cmH2O', 'edu_model', 'バッグを中くらいに押したときの吸気圧'),
+  bagStrongCmH2O: p(20, 'cmH2O', 'edu_model', 'バッグを強く押したときの吸気圧'),
+  aplStepCmH2O: p(5, 'cmH2O', 'edu_model', 'APL 弁の刻み（教員判断 2026-12-24 §6-10）'),
+  // O2 フラッシュと O2 センサー（段階 6b）
+  o2FlushLpm: p(50, 'L/min', 'unverified_placeholder', '急速酸素供給（O2 フラッシュ）の流量。Atlan の値は未確認（MR-030、要専門家確認）'),
+  o2SensorTauS: p(10, 's', 'unverified_placeholder', 'O2 センサーの応答の時定数（一次遅れ。T90 ≒ 23 s）。ガルバニ電池式を想定したが、方式も実機の応答時間も未確認（MR-030、要専門家確認）'),
   // アラーム
   fio2LowPct: p(30, '%', 'unverified_placeholder', '吸入酸素濃度の下限アラーム。麻酔器は警報付き酸素濃度計を備え、吸入酸素濃度が低いと警報する（『TEXT 麻酔・蘇生学 改訂4版』PDF p.220）。30% という数値自体に出典は無く、Atlan の工場出荷時の値も未確認（MR-029、教員の事後確認待ち）。新鮮ガス O2 を 21〜29% にするときは、この下限も下げないと鳴り続ける'),
   maxInspPauseS: p(2, 's', 'unverified_placeholder', '吸気ポーズの上限。人工呼吸器エンジンの EIP の検証済み範囲（VS DEF.EIP 0〜2 s）に合わせる'),
@@ -37,5 +45,6 @@ export const ANES_RANGES = {
   mvLoLpm: [1, 15, '人工呼吸器と同じ（VS DEF.MVlo）'],
   apneaS: [5, 60, '人工呼吸器と同じ（Evita V800 DMC-106111 p.10 Tapn）。Atlan の範囲は未確認'],
   // 下限を室内気より低くすると、最後の砦としての酸素濃度監視が実質無効になる。O2 センサーの較正は外気 21%（『TEXT 麻酔・蘇生学 改訂4版』PDF p.218）
+  aplCmH2O: [5, 70, 'APL 弁の設定範囲（取扱説明書 p.282。atlan-sim の記録で、原本は未照合。MR-025）。刻み 5 cmH2O は教員判断 2026-12-24'],
   fio2LoPct: [21, 100, '吸入酸素濃度の下限アラームの設定範囲（未確認の仮値。下限は室内気の 21%）'],
 } as const satisfies Record<string, [min: number, max: number, source: string]>;

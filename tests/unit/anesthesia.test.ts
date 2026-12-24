@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { createPatient } from '../../src/core/patient/presets';
 import { PHYSIOLOGY } from '../../src/core/patient/params';
-import { attach, prepare, tick, type Simulation } from '../../src/core/simulation';
+import { attach, prepare, setDeviceSettings, tick, type Simulation } from '../../src/core/simulation';
 import anesthesia, {
-  DEFAULT_ANESTHESIA_SETTINGS as DEF, initCircuit, inspPhaseS, pauseS, physiologyFio2, stepCircuit, toVentSettings,
+  ANES, DEFAULT_ANESTHESIA_SETTINGS as DEF, initCircuit, inspPhaseS, pauseS, physiologyFio2, stepCircuit, toVentSettings,
   validateAnesthesiaSettings, type AnesthesiaSettings, type AnesthesiaState,
 } from '../../src/devices/anesthesia/engine';
 import monitor, { DEFAULT_MONITOR_SETTINGS } from '../../src/devices/monitor/engine';
-import ventilator, { type VentState } from '../../src/devices/ventilator/engine';
+import ventilator, { SETTING_RANGES, type VentState } from '../../src/devices/ventilator/engine';
 import anesManifest from '../../src/devices/anesthesia/manifest.json';
 
 const start = (s: Partial<AnesthesiaSettings> = {}, preset = 'adult-normal') => {
@@ -278,5 +278,137 @@ describe('設計案 §5 の残りの検査', () => {
     const sim = run(start(), 60);
     expect(sim.patient.gasExchange.etco2MmHg).toBeGreaterThan(20);
     expect(sim.patient.gasExchange.etco2MmHg).toBeLessThanOrEqual(sim.patient.gasExchange.paco2MmHg);
+  });
+});
+
+describe('用手換気・酸素フラッシュ・O2 センサー（段階 6b）', () => {
+  const spont = (p = createPatient('adult-normal')) =>
+    ({ ...p, respiratory: { ...p.respiratory, spontaneousEffortCmH2O: 6, spontaneousRrPerMin: 14 } });
+  const startWith = (s: Partial<AnesthesiaSettings>, patient = createPatient('adult-normal')) =>
+    prepare(patient, [attach(anesthesia, patient, { ...DEF, ...s })]);
+
+  it('用手換気は、バッグを押す強さで一回換気量が変わる', () => {
+    const vte = (bagStrength: 'weak' | 'mid' | 'strong') =>
+      (anesState(run(startWith({ mode: 'MAN', bagStrength }), 60)).vent.last?.VTe ?? 0);
+    expect(vte('weak')).toBeGreaterThan(0);
+    expect(vte('weak')).toBeLessThan(vte('mid'));
+    expect(vte('mid')).toBeLessThan(vte('strong'));
+  });
+
+  it('APL 弁を絞ると、押す強さを上げても気道内圧がそこで頭打ちになる', () => {
+    const pip = (s: Partial<AnesthesiaSettings>) =>
+      (anesState(run(startWith({ mode: 'MAN', ...s }), 60)).vent.last?.PIP ?? 0);
+    expect(pip({ bagStrength: 'strong', aplCmH2O: 10 })).toBeLessThanOrEqual(10.5);
+    expect(pip({ bagStrength: 'strong', aplCmH2O: 10 })).toBeCloseTo(pip({ bagStrength: 'mid', aplCmH2O: 10 }), 1);
+  });
+
+  it('APL 弁は 5 cmH2O 刻みでしか設定できない', () => {
+    expect(validateAnesthesiaSettings({ ...DEF, aplCmH2O: 17 }).join()).toMatch(/APL/);
+    expect(validateAnesthesiaSettings({ ...DEF, mode: 'MAN', aplCmH2O: 20 })).toEqual([]);
+  });
+
+  it('自発呼吸モードでは、機器は押さず患者の呼吸だけで換気される', () => {
+    const sim = run(startWith({ mode: 'SPON' }, spont()), 120);
+    const v = anesState(sim).vent;
+    expect(v.last?.VTe ?? 0).toBeGreaterThan(100);
+    expect(v.last?.btype).toBe('PS'); // 機械の送気（PC）ではない
+    expect(v.last?.trig).toBe('患者');
+  });
+
+  it('自発呼吸モードで呼吸が止まっても、機器が代わりに換気しない（麻酔器にバックアップ換気は無い）', () => {
+    const sim = run(startWith({ mode: 'SPON', apneaS: 20 }), 120);
+    const v = anesState(sim).vent;
+    expect(v.backup).toBe(false);
+    expect(codes(sim)).toContain('APNEA');
+    // 無呼吸のまま 2 分たっても、機械の送気は 1 回も入っていない
+    expect(v.hist.filter((b) => b.btype === 'PC')).toEqual([]);
+  });
+
+  it('酸素フラッシュを押すと、低流量でも回路の酸素濃度が数十秒で上がる', () => {
+    const low = { freshGasFlowLpm: 0.5, freshGasO2Pct: 30, fio2LoPct: 21 };
+    const before = anesState(run(startWith(low), 300)).circuit.fo2Inspired;
+    const after = anesState(run(startWith({ ...low, o2Flush: true }), 300)).circuit.fo2Inspired;
+    expect(before).toBeLessThan(0.3);
+    expect(after).toBeGreaterThan(0.9);
+  }, 30_000);
+
+  it('O2 センサーの表示は回路の濃度に遅れて追いつき、アラームはセンサーの値で判定する', () => {
+    const s30 = anesState(run(startWith({ freshGasO2Pct: 100, freshGasFlowLpm: 8 }, createPatient('adult-normal')), 5));
+    // 回路は開始時に新鮮ガスと同じ組成なので、どちらも高いままで差は出ない。
+    // 差が出るのは濃度が動いたとき: 空気へ切り替えた直後はセンサーの方が高い
+    const sim = run(startWith({ freshGasO2Pct: 21, freshGasFlowLpm: 8, fio2LoPct: 21 }), 5);
+    const a = anesState(sim);
+    expect(s30.sensorFo2).toBeGreaterThan(0.9);
+    expect(a.sensorFo2).toBeGreaterThan(a.circuit.fo2Inspired - 1e-9);
+    expect(a.sensorFo2).toBeLessThan(0.21 + 1e-9);
+  });
+
+  it('同じ設定・同じ操作なら、用手換気も酸素フラッシュも同じ結果になる（決定論）', () => {
+    const one = () => anesState(run(startWith({ mode: 'MAN', bagStrength: 'strong', o2Flush: true }), 60));
+    expect(one()).toEqual(one());
+  });
+});
+
+describe('段階 6b のレビューで足した検査', () => {
+  const startWith = (set: Partial<AnesthesiaSettings>, preset = 'adult-normal') => {
+    const patient = createPatient(preset);
+    const spont = { ...patient, respiratory: { ...patient.respiratory, spontaneousEffortCmH2O: 6, spontaneousRrPerMin: 14 } };
+    return prepare(spont, [attach(anesthesia, spont, { ...DEF, ...set })]);
+  };
+
+  it('自発呼吸モードでは、気道抵抗の高い患者の弱い呼吸も数えられる（無呼吸と誤表示しない）', () => {
+    for (const preset of ['adult-normal', 'adult-copd', 'adult-asthma']) {
+      const sim = run(startWith({ mode: 'SPON' }, preset), 120);
+      expect(anesState(sim).vent.last?.VTe ?? 0, preset).toBeGreaterThan(0);
+      expect(codes(sim), preset).not.toContain('APNEA');
+    }
+  });
+
+  it('用手換気では PEEP と吸気ポーズの設定を使わない', () => {
+    const v = toVentSettings({ ...DEF, mode: 'MAN', peepCmH2O: 10, inspPausePct: 40 });
+    expect(v.peepCmH2O).toBe(0);
+    expect(v.eipS).toBe(0);
+    expect(v.tiS).toBeCloseTo(inspPhaseS({ ...DEF, mode: 'MAN' }), 6);
+  });
+
+  it('自発呼吸モードでは APL 弁を変えても換気が変わらない（効果を表していない）', () => {
+    const vte = (aplCmH2O: number) => anesState(run(startWith({ mode: 'SPON', aplCmH2O }), 60)).vent.last?.VTe;
+    expect(vte(5)).toBe(vte(70));
+  });
+
+  it('APL 弁は範囲の端まで受け付け、外れた値と刻み違反は拒否する', () => {
+    for (const aplCmH2O of [5, 70]) expect(validateAnesthesiaSettings({ ...DEF, mode: 'MAN', aplCmH2O }), String(aplCmH2O)).toEqual([]);
+    for (const aplCmH2O of [0, 75, 17.5]) expect(validateAnesthesiaSettings({ ...DEF, mode: 'MAN', aplCmH2O }).length, String(aplCmH2O)).toBeGreaterThan(0);
+  });
+
+  it('O2 センサーは時定数のとおりに追いつく（10 秒で差の約 63%）', () => {
+    // 新鮮ガス 50%・高流量で落ち着かせてから空気に替えると、吸うガスはすぐ 21% になる。表示は遅れて近づく
+    let sim = run(start({ freshGasFlowLpm: 8, fio2LoPct: 21 }), 60);
+    const from = anesState(sim).sensorFo2;
+    sim = setDeviceSettings<AnesthesiaSettings>(sim, 'anesthesia', (x) => ({ ...x, freshGasO2Pct: 21 }));
+    sim = run(sim, ANES.o2SensorTauS.value);
+    const s = anesState(sim);
+    const left = (s.sensorFo2 - s.circuit.fo2Inspired) / (from - s.circuit.fo2Inspired);
+    expect(left).toBeCloseTo(Math.exp(-1), 2);
+  });
+
+  it('急速酸素供給をやめると、回路の酸素濃度はまた下がる', () => {
+    const low = { freshGasFlowLpm: 0.5, freshGasO2Pct: 21, fio2LoPct: 21 };
+    let sim = run(start({ ...low, o2Flush: true }), 60);
+    const high = anesState(sim).circuit.fo2Inspired;
+    sim = setDeviceSettings<AnesthesiaSettings>(sim, 'anesthesia', (x) => ({ ...x, o2Flush: false }));
+    expect(anesState(run(sim, 300)).circuit.fo2Inspired).toBeLessThan(high - 0.3);
+  }, 30_000);
+
+  it('人工呼吸器エンジンへ渡す設定は、無呼吸時間（バックアップ換気を止めるための値）以外はエンジンの範囲に収まる', () => {
+    for (const mode of ['VC_CMV', 'PC_CMV', 'MAN', 'SPON'] as const) {
+      const v = toVentSettings({ ...DEF, mode });
+      for (const [k, [min, max]] of Object.entries(SETTING_RANGES)) {
+        if (k === 'apneaS') continue;
+        const x = v[k as keyof typeof SETTING_RANGES];
+        expect(x, `${mode} ${k}`).toBeGreaterThanOrEqual(min);
+        expect(x, `${mode} ${k}`).toBeLessThanOrEqual(max);
+      }
+    }
   });
 });

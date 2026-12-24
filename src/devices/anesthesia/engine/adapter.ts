@@ -10,7 +10,27 @@ import { ANES, ANES_RANGES as R } from './params';
  * 麻酔器は I:E 比と吸気ポーズ % で設定し、人工呼吸器は吸気時間 Ti と EIP を秒で設定する。
  * 吸気相（I:E の I）を Ti とポーズに分ける: Ti = 吸気相 ×(1 − ポーズ%)、EIP = 吸気相 × ポーズ%。
  */
-export type AnesthesiaMode = 'VC_CMV' | 'PC_CMV';
+/**
+ * MAN（用手換気）は、バッグを一定の間隔で押す操作として表す。押す強さは 弱/中/強 の 3 段階で、
+ * APL 弁の設定を超える圧は逃がす（教員判断 2026-12-24 §6-10）。実機のように学生が自分の手で
+ * 押すタイミングを決める操作は、この段階では扱わない（MR-025）。
+ * SPON（自発呼吸）は機器が換気せず、患者の自発呼吸だけが回路を動かす。麻酔器にバックアップ換気は無い。
+ */
+export type AnesthesiaMode = 'VC_CMV' | 'PC_CMV' | 'MAN' | 'SPON';
+export type BagStrength = 'weak' | 'mid' | 'strong';
+
+/**
+ * 人工呼吸器エンジンにバックアップ換気を始めさせないための無呼吸時間 s。
+ * エンジンが apneaS を使うのは PSV のバックアップ移行（ventilator.ts の stepVentilator）と
+ * ventAlarms だけで、麻酔器は ventAlarms を使わず自分の設定で無呼吸を判定する
+ */
+const NO_BACKUP_S = 1e9;
+
+/** バッグを押す強さ cmH2O（APL 弁で頭打ちになる前の圧） */
+export const bagPressureCmH2O = (b: BagStrength) =>
+  ({ weak: ANES.bagWeakCmH2O, mid: ANES.bagMidCmH2O, strong: ANES.bagStrongCmH2O })[b].value;
+/** 用手換気で実際にかかる吸気圧（APL 弁が逃がすので、設定を超えない） */
+export const manualPinspCmH2O = (set: AnesthesiaSettings) => Math.min(bagPressureCmH2O(set.bagStrength), set.aplCmH2O);
 
 export interface AnesthesiaSettings {
   mode: AnesthesiaMode;
@@ -32,6 +52,12 @@ export interface AnesthesiaSettings {
   apneaS: number;
   /** 吸入酸素濃度の下限アラーム % */
   fio2LoPct: number;
+  /** 用手換気でバッグを押す強さ */
+  bagStrength: BagStrength;
+  /** APL 弁（気道内圧の逃がし弁）の設定 cmH2O */
+  aplCmH2O: number;
+  /** 酸素フラッシュ（押している間だけ純酸素を高流量で流す） */
+  o2Flush: boolean;
 }
 
 /** 既定値。新鮮ガス 2 L/min・O2 50% は atlan-sim の既定（unverified_placeholder） */
@@ -40,6 +66,7 @@ export const DEFAULT_ANESTHESIA_SETTINGS: AnesthesiaSettings = {
   pinspCmH2O: 20, peepCmH2O: 5, pmaxCmH2O: 40,
   freshGasFlowLpm: 2, freshGasO2Pct: 50,
   mvLoLpm: 3, apneaS: 20, fio2LoPct: 30,
+  bagStrength: 'mid', aplCmH2O: 20, o2Flush: false,
 };
 
 export const periodS = (set: AnesthesiaSettings) => 60 / set.rrPerMin;
@@ -48,36 +75,47 @@ export const inspPhaseS = (set: AnesthesiaSettings) => (periodS(set) * set.ieRat
 export const pauseS = (set: AnesthesiaSettings) => inspPhaseS(set) * (set.inspPausePct / 100);
 
 export function toVentSettings(set: AnesthesiaSettings): VentSettings {
-  const ti = inspPhaseS(set) - pauseS(set);
+  // 吸気ポーズは器械換気の設定。用手換気・自発呼吸では使わない（エンジンも VC のときしか EIP を入れない）
+  const pause = set.mode === 'VC_CMV' ? pauseS(set) : 0;
+  const ti = inspPhaseS(set) - pause;
   return {
     // 麻酔器に無い設定は人工呼吸器の既定値を継ぐ（波形・呼気終了基準・立ち上がり時間）。
     // Atlan 側の仕様は未確認なので、麻酔器の設定としては出さない
     ...VENT_DEFAULTS,
-    mode: set.mode === 'VC_CMV' ? 'VCV' : 'PCV',
+    // MAN はバッグの圧を吸気圧とする圧規定換気、SPON は機器が押さない（自発呼吸だけ）
+    mode: set.mode === 'VC_CMV' ? 'VCV' : set.mode === 'SPON' ? 'PSV' : 'PCV',
     vcBy: 'Ti',
     vtMl: set.vtMl,
     rrPerMin: set.rrPerMin,
     tiS: ti,
-    eipS: pauseS(set),
-    pinspCmH2O: set.pinspCmH2O,
+    eipS: pause,
+    pinspCmH2O: set.mode === 'MAN' ? manualPinspCmH2O(set) : set.pinspCmH2O,
     psCmH2O: 0,
-    peepCmH2O: set.peepCmH2O,
-    // 段階 6a は時間トリガだけにする（Atlan のトリガ仕様は未確認）。最大値にして患者トリガを事実上無効にする
-    triggerLpm: 15,
+    // 用手換気と自発呼吸では、呼気の圧は APL 弁とバッグで決まる。PEEP の設定は器械換気のときだけ使う
+    peepCmH2O: set.mode === 'VC_CMV' || set.mode === 'PC_CMV' ? set.peepCmH2O : 0,
+    // 器械換気（VC/PC-CMV）は時間トリガだけにする（Atlan のトリガ仕様は未確認）。最大値にして患者トリガを無効にする。
+    // 自発呼吸モードでは患者の吸気を拾わないと換気を数えられないので、人工呼吸器と同じ感度に戻す
+    // （弱い吸気努力・高い気道抵抗では 15 L/min に届かず、呼吸しているのに無呼吸と表示されてしまう）
+    triggerLpm: set.mode === 'SPON' ? VENT_DEFAULTS.triggerLpm : 15,
     // 酸素濃度は回路が決めるので、エンジンには固定値を渡す。
     // エンジンはこの値を測定値の有効性の鍵（measKey）に使うため、新鮮ガスの設定で渡すと
     // 酸素濃度を変えるたびにプラトー圧の測定値が消えてしまう
     fio2Pct: 50,
     plimCmH2O: set.pmaxCmH2O,
     mvLoLpm: set.mvLoLpm,
-    apneaS: set.apneaS,
+    // 麻酔器にバックアップ換気は無い。人工呼吸器エンジンは無呼吸時間を過ぎるとバックアップ換気を始めるので、
+    // 自発呼吸モードでは届かない値を渡して止める（無呼吸アラームは麻酔器が自分の設定で鳴らす）
+    apneaS: set.mode === 'SPON' ? NO_BACKUP_S : set.apneaS,
   };
 }
 
 /** 設定の検査（信頼境界）。エラー文字列の配列（空なら合格） */
 export function validateAnesthesiaSettings(set: AnesthesiaSettings): string[] {
   const e: string[] = [];
-  if (set.mode !== 'VC_CMV' && set.mode !== 'PC_CMV') e.push(`mode: ${String(set.mode)} は未対応（段階 6a は VC-CMV と PC-CMV のみ）`);
+  const MODES: AnesthesiaMode[] = ['VC_CMV', 'PC_CMV', 'MAN', 'SPON'];
+  if (!MODES.includes(set.mode)) e.push(`mode: ${String(set.mode)} は未対応`);
+  if (!['weak', 'mid', 'strong'].includes(set.bagStrength)) e.push(`bagStrength: ${String(set.bagStrength)} は未対応`);
+  if (set.aplCmH2O % ANES.aplStepCmH2O.value !== 0) e.push(`APL 弁 ${set.aplCmH2O} cmH2O は ${ANES.aplStepCmH2O.value} cmH2O 刻みで設定する`);
   for (const [k, [min, max]] of Object.entries(R)) {
     const v = set[k as keyof typeof R];
     if (!(Number.isFinite(v) && v >= min && v <= max)) e.push(`${k}: ${v} は ${min}〜${max} の範囲外`);
@@ -90,7 +128,10 @@ export function validateAnesthesiaSettings(set: AnesthesiaSettings): string[] {
   if (pauseS(set) > ANES.maxInspPauseS.value) {
     e.push(`吸気ポーズ ${pauseS(set).toFixed(2)} s が上限 ${ANES.maxInspPauseS.value} s を超える`);
   }
-  const peak = set.mode === 'PC_CMV' ? Math.max(set.pinspCmH2O, set.peepCmH2O) : set.peepCmH2O;
+  // APL に全開（0 cmH2O 付近）を入れるときのための番人。いまの範囲（バッグ 8 以上・APL 5 以上）では起きない
+  if (set.mode === 'MAN' && manualPinspCmH2O(set) <= 0) e.push('用手換気の吸気圧が 0 cmH2O 以下');
+  const peak = set.mode === 'PC_CMV' ? Math.max(set.pinspCmH2O, set.peepCmH2O)
+    : set.mode === 'MAN' ? manualPinspCmH2O(set) : set.mode === 'SPON' ? 0 : set.peepCmH2O;
   if (peak >= set.pmaxCmH2O) e.push(`吸気圧 ${peak} cmH2O が気道内圧上限 Pmax ${set.pmaxCmH2O} 以上`);
   // 人工呼吸器エンジンの最短吸気時間・最短呼気余裕（VENT.minTiS）に収まること
   // 人工呼吸器エンジンの最短吸気時間・最短呼気余裕。写した設定がこれを外れるとエンジンが黙って丸める

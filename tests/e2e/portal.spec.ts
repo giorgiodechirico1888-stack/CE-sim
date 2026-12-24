@@ -511,7 +511,7 @@ test('操作感: 設定を選び、ダイヤルで変え、確定して初めて
   await expect(now).toContainText('回路開放');
   await expect(now).toContainText('人工呼吸器: 換気が止まっています');
   await expect(page.locator('.scene-state')).toHaveText('回路が外れています。換気されていません。');
-  await expect(page.locator('#scene-ventilator')).toHaveAttribute('data-alarm', 'high');
+  await expect(page.locator('#scene-airway')).toHaveAttribute('data-alarm', 'high');
   await advance(page, 10_000);
   await expect(page.locator('#mon-numerics .in-alarm-high dt')).toHaveText(['呼吸数', 'EtCO2']);
   await page.getByRole('button', { name: 'モニタのアラームを確認' }).click();
@@ -528,4 +528,70 @@ test('画面の幅: どの幅でも横にはみ出さず、患者の絵が機器
     expect(over, `${width}px`).toBeLessThanOrEqual(0);
     expect(scene, `${width}px`).toBeLessThan(320);
   }
+});
+
+test('麻酔器: 選ぶと画面が切り替わり、用手換気・酸素フラッシュ・吸入酸素濃度が動く', async ({ page }) => {
+  await page.clock.install();
+  await page.goto('/');
+  await page.getByLabel('気道の機器（同時に 1 台）').selectOption('anesthesia');
+  await expect(page.getByRole('heading', { name: '麻酔器' })).toBeVisible();
+  const nums = page.locator('#anes-numerics'), value = (label: string) => nums.locator(`dt:text-is("${label}") + dd`);
+  const confirm = page.getByRole('button', { name: '確定', exact: true });
+  await advance(page, 20_000);
+  await expect(value('呼気一回換気量 VTe')).toHaveText(/^(49|50)\d mL$/);
+  // 新鮮ガス 2 L/min・50% では、再呼吸のぶん設定より低い濃度を吸う（定常は 43%）
+  await expect(value('吸入酸素濃度 FiO2')).toHaveText(/^4\d %$/);
+  await expect(page.locator('#anes-alarms')).toHaveText('アラームなし');
+  // 患者の絵と「いま起きていること」も麻酔器になる
+  await expect(page.locator('.scene-state')).toHaveText('麻酔器につながっています。');
+
+  // 用手換気: バッグを強く押すと一回換気量が増える
+  await page.getByRole('button', { name: 'MAN（用手）' }).click();
+  await confirm.click();
+  await advance(page, 20_000);
+  await expect(value('用手の吸気圧')).toHaveText('12 cmH2O');
+  const vteMid = Number(/\d+/.exec(await value('呼気一回換気量 VTe').innerText())?.[0]);
+  await page.getByLabel('バッグを押す強さ 強').click();
+  await confirm.click();
+  await advance(page, 20_000);
+  await expect(value('用手の吸気圧')).toHaveText('20 cmH2O');
+  expect(Number(/\d+/.exec(await value('呼気一回換気量 VTe').innerText())?.[0])).toBeGreaterThan(vteMid);
+
+  // 低流量の空気にすると吸入酸素濃度が下がり、酸素フラッシュを押すと戻る
+  await page.getByText('すべての設定とアラーム設定').click();
+  await page.getByLabel('新鮮ガス酸素濃度 [%]').fill('21');
+  await page.getByLabel('新鮮ガス流量 [L/min]').fill('0.5');
+  await page.getByLabel('吸入酸素濃度下限 [%]').fill('21');
+  await page.getByRole('button', { name: '設定を適用' }).click();
+  await advance(page, 300_000);
+  await expect(value('吸入酸素濃度 FiO2')).toHaveText(/^(1\d|20) %$/);
+  await expect(page.locator('#anes-alarms')).toContainText('吸入酸素濃度下限');
+
+  await page.locator('#anes-flush').hover();
+  await page.mouse.down();
+  await advance(page, 30_000);
+  await page.mouse.up();
+  await expect(value('吸入酸素濃度 FiO2')).toHaveText(/^(8\d|9\d|100) %$/);
+  await expect(page.locator('#action-list')).toContainText('急速酸素供給（O2 フラッシュ）を押しました');
+
+  // 人工呼吸器に戻すと麻酔器の画面は消え、時間の進みは 1 つ分のまま（前の Session が走り続けない）
+  await page.getByLabel('気道の機器（同時に 1 台）').selectOption('ventilator');
+  await expect(page.locator('#anes-numerics')).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: '人工呼吸器' })).toBeVisible();
+  const frames = await page.evaluate(() => new Promise<number>((done) => {
+    let n = 0;
+    const raf = window.requestAnimationFrame;
+    window.requestAnimationFrame = (cb) => { n++; return raf(cb); };
+    setTimeout(() => { window.requestAnimationFrame = raf; done(n); }, 300);
+  }));
+  expect(frames).toBeLessThan(40); // 1 つの Session なら 1 フレームにつき 1 回
+});
+
+test('麻酔器: シナリオの実行中は気道の機器を変えられない', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'シナリオを開始' }).click();
+  await expect(page.getByLabel('気道の機器（同時に 1 台）')).toBeDisabled();
+  await expect(page.locator('#airway-note')).toHaveText('シナリオの実行中は気道の機器を変えられません。');
+  await page.getByRole('button', { name: 'シナリオを終了' }).click();
+  await expect(page.getByLabel('気道の機器（同時に 1 台）')).toBeEnabled();
 });

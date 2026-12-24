@@ -23,7 +23,9 @@ th, td { border-bottom: 1px solid var(--line); padding: .25rem .6rem; text-align
 .topbar h1 { font-size: 1.05rem; }
 .disclaimer { margin: 0; font-size: .85rem; color: #fde68a; }
 #app { display: grid; grid-template-columns: 20rem minmax(0, 1fr); gap: 1rem; padding: 1rem; max-width: 100rem; margin: 0 auto; align-items: start; }
-#scenario, #about, #app > .error { grid-column: 1 / -1; }
+#scenario, #about, #app > .error, #airway { grid-column: 1 / -1; }
+/* 気道の機器を選び直すと中身を作り直す入れ物。#app の格子はそのまま効かせる */
+#view { display: contents; }
 .devices { display: grid; gap: 1rem; min-width: 0; }
 .card { background: #fff; border-radius: 12px; padding: .9rem 1rem; box-shadow: 0 1px 3px rgb(15 23 42 / .18); min-width: 0; }
 
@@ -113,7 +115,7 @@ th, td { border-bottom: 1px solid var(--line); padding: .25rem .6rem; text-align
 .vent-numerics dd { margin: 0; font-weight: 700; font-size: 1.05rem; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .vent-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(6.2rem, 1fr)); gap: .35rem; }
 .vent-tile { display: grid; padding: .35rem .3rem; text-align: center; line-height: 1.2; }
-.vent-tile[hidden] { display: none; }
+.vent-tile[hidden], .vent-modes[hidden] { display: none; }
 .vent-tile span { font-size: .75rem; color: var(--screen-muted); }
 .vent-tile strong { font-size: 1.35rem; font-variant-numeric: tabular-nums; }
 .vent-tile[aria-pressed='true'] { background: var(--select); border-color: var(--select); }
