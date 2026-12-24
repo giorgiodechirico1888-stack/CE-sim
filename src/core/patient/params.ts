@@ -21,8 +21,8 @@ export const PHYSIOLOGY = {
   respiratoryQuotient: p(0.8, '-', 'spec_verified', '臨床工学講座 生体機能代行装置学『呼吸療法装置』印刷146「R：呼吸商（0.8）」（書籍検証 第13回）'),
   pao2FloorMmHg: p(20, 'mmHg', 'unverified_placeholder', 'PAO2 の下限（VS targets()）'),
   hemoglobinGPerDl: p(14, 'g/dL', 'edu_model', 'HB（VS HB・sat()）'),
-  o2BindingMlPerG: p(1.34, 'mL/g', 'edu_model', '酸素含量式（VS targets()）'),
-  o2SolubilityMlPerDlMmHg: p(0.003, 'mL/dL/mmHg', 'edu_model', '酸素含量式（VS targets()）'),
+  o2BindingMlPerG: p(1.39, 'mL/g', 'spec_verified', '臨床工学講座 生体機能代行装置学『呼吸療法装置』印刷24「CaO2＝1.39×Hb×SaO2＋0.0031×PaO2」。22.4×4÷64,458＝1.39 mL/g（書籍検証 第13回）'),
+  o2SolubilityMlPerDlMmHg: p(0.0031, 'mL/dL/mmHg', 'spec_verified', '臨床工学講座 生体機能代行装置学『呼吸療法装置』印刷24「37℃の血液に対する酸素溶解係数は 0.0031 である」（書籍検証 第13回）'),
   avO2DiffMlPerDl: p(5, 'mL/dL', 'unverified_placeholder', 'シャント式の a-v 酸素含量較差（VS targets()）'),
   minVentilationLpm: p(0.25, 'L/min', 'unverified_placeholder', 'minuteVA の下限（VS minuteVA()）'),
   // ---- シャント（PEEP 依存）。docs では "rough teaching approximation"・要専門家確認 ----

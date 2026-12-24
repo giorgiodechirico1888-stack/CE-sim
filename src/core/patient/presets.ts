@@ -20,8 +20,9 @@ const adultBase = (): PatientState => ({
     alveolarDeadSpaceFraction: 0.04,
     capnoPhase3Slope: 0.04,
     obstructiveAirway: false,
-    shuntBaseFraction: 0.05,
-    shuntMinFraction: 0.04,
+    // 正常肺のシャント率。0.05／0.04 では A-aDO2 が教科書の正常値を超えたので下げた（書籍検証 第1回・第13回）
+    shuntBaseFraction: 0.025,
+    shuntMinFraction: 0.02,
     shuntRecruitable: false,
   },
   gasExchange: {
