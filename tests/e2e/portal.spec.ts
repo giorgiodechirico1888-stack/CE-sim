@@ -599,6 +599,8 @@ test('麻酔器: 選ぶと画面が切り替わり、用手換気・酸素フラ
 });
 
 test('麻酔器: CO2 吸収剤を使い切ると再呼吸のアラームが出て、回路を外すと PEEP 低下が出る', async ({ page }) => {
+  // 模擬時間で 12 分ぶん進めるので、既定の 30 秒では足りない（遅い CI では 1 分前後かかる）
+  test.setTimeout(120_000);
   await page.clock.install();
   await page.goto('/');
   await page.getByLabel('気道の機器（同時に 1 台）').selectOption('anesthesia');

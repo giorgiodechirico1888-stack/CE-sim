@@ -183,7 +183,7 @@ describe('機器として患者につないだとき', () => {
     const high = run(start({ freshGasFlowLpm: 8, freshGasO2Pct: 21, fio2LoPct: 21 }), 240);
     expect(low.patient.gasExchange.spo2Pct).toBeLessThan(high.patient.gasExchange.spo2Pct - 3);
     expect(high.patient.gasExchange.spo2Pct).toBeGreaterThan(90);
-  }, 30_000);
+  });
 
   it('測定値は下限を割っても書かれ、生理モデルへ渡す値だけ頭打ちになる（例外にならない）', () => {
     const sim = run(start({ freshGasFlowLpm: 0.5, freshGasO2Pct: 21, fio2LoPct: 21 }), 300);
@@ -192,7 +192,7 @@ describe('機器として患者につないだとき', () => {
     // 表示する測定値に生理の都合を持ち込まない（6d の O2 センサー異常が患者の酸素化を変えないため）
     expect(sim.patient.gasExchange.fio2).toBeCloseTo(measured, 6);
     expect(physiologyFio2(measured)).toBe(PHYSIOLOGY.minFio2.value);
-  }, 30_000);
+  });
 
   it('生体情報モニタと同時につなげる（気道の排他に触れない）', () => {
     const patient = createPatient('adult-normal');
@@ -207,7 +207,7 @@ describe('アラーム', () => {
     expect(codes(run(start({ freshGasFlowLpm: 1, freshGasO2Pct: 21, fio2LoPct: 21 }), 180))).toContain('FIO2_LOW');
     expect(codes(run(start({ freshGasFlowLpm: 8, freshGasO2Pct: 21, fio2LoPct: 21 }), 180))).not.toContain('FIO2_LOW');
     expect(codes(run(start({ freshGasFlowLpm: 8, freshGasO2Pct: 50 }), 180))).not.toContain('FIO2_LOW');
-  }, 30_000);
+  });
 
   it('気道内圧が上限に当たると鳴る', () => {
     expect(codes(run(start({ vtMl: 800, pmaxCmH2O: 30 }, 'adult-asthma'), 60))).toContain('PAW_HIGH');
@@ -229,7 +229,7 @@ describe('アラーム', () => {
     for (const c of codes(run(start({ freshGasFlowLpm: 1, freshGasO2Pct: 21, fio2LoPct: 21 }), 180))) {
       expect(declared.has(c)).toBe(true);
     }
-  }, 30_000);
+  });
 });
 
 describe('設計案 §5 の残りの検査', () => {
@@ -331,7 +331,7 @@ describe('用手換気・酸素フラッシュ・O2 センサー（段階 6b）'
     const after = anesState(run(startWith({ ...low, o2Flush: true }), 300)).circuit.fo2Inspired;
     expect(before).toBeLessThan(0.3);
     expect(after).toBeGreaterThan(0.9);
-  }, 30_000);
+  });
 
   it('O2 センサーの表示は回路の濃度に遅れて追いつき、アラームはセンサーの値で判定する', () => {
     const s30 = anesState(run(startWith({ freshGasO2Pct: 100, freshGasFlowLpm: 8 }, createPatient('adult-normal')), 5));
@@ -399,7 +399,7 @@ describe('段階 6b のレビューで足した検査', () => {
     const high = anesState(sim).circuit.fo2Inspired;
     sim = setDeviceSettings<AnesthesiaSettings>(sim, 'anesthesia', (x) => ({ ...x, o2Flush: false }));
     expect(anesState(run(sim, 300)).circuit.fo2Inspired).toBeLessThan(high - 0.3);
-  }, 30_000);
+  });
 
   it('人工呼吸器エンジンへ渡す設定は、無呼吸時間（バックアップ換気を止めるための値）以外はエンジンの範囲に収まる', () => {
     for (const mode of ['VC_CMV', 'PC_CMV', 'MAN', 'SPON'] as const) {
@@ -505,7 +505,7 @@ describe('気化器と麻酔薬（段階 6c）', () => {
       return minuteStats(anesState(sim).vent).MV;
     };
     expect(mv({ sevofluranePct: 3 })).toBeLessThan(mv({}) * 0.9);
-  }, 30_000);
+  });
 
   it('麻酔薬の値は患者状態と生理入力に出る（manifest の writes と一致）', () => {
     const sim = run(start({ sevofluranePct: 2, freshGasFlowLpm: 6 }), 120);
@@ -530,7 +530,7 @@ describe('気化器と麻酔薬（段階 6c）', () => {
     const after = anesState(sim).agent;
     expect(after.inspiredPct).toBeLessThan(before.inspiredPct * 0.5);
     expect(after.alveolarPct).toBeLessThan(before.alveolarPct);
-  }, 30_000);
+  });
 
   it('気化器を閉じると洗い出され、低流量ほど遅い', () => {
     const wash = (freshGasFlowLpm: number) => {
@@ -579,7 +579,7 @@ describe('吸収剤の枯渇と機器のトラブル（段階 6d）', () => {
     expect(fico2(sim)).toBeLessThan(0.5);
     expect(codes(sim)).not.toContain('FICO2_HIGH');
     expect(absorberRemaining(anesState(sim).circuit)).toBeGreaterThan(0.9);
-  }, 30_000);
+  });
 
   it('吸収剤を使い切ると吸気 CO2 が上がり、PaCO2 と EtCO2 が上がって再呼吸のアラームが出る', () => {
     const before = run(start({ freshGasFlowLpm: 1 }), 300);
@@ -642,7 +642,7 @@ describe('吸収剤の枯渇と機器のトラブル（段階 6d）', () => {
     expect(codes(openExhausted)).not.toContain('FICO2_HIGH');
     const closed = run(inject(open, (s) => ({ ...s, vent: { ...s.vent, circuitOpen: false } })), 60);
     expect(codes(closed)).not.toContain('PEEP_LOW');
-  }, 30_000);
+  });
 
   it('自発呼吸モードでは PEEP/CPAP 低下を出さない（機器が押していないので当たり前に低い）', () => {
     const sim = run(start({ mode: 'SPON' }), 60);
@@ -654,18 +654,18 @@ describe('吸収剤の枯渇と機器のトラブル（段階 6d）', () => {
     for (const s of [{ mode: 'MAN' as const, aplCmH2O: 5 }, { mode: 'VC_CMV' as const, vtMl: 100, peepCmH2O: 0 }]) {
       expect(codes(run(start(s), 60)), JSON.stringify(s)).not.toContain('PEEP_LOW');
     }
-  }, 30_000);
+  });
 
   // 絶対値で判定すると PEEP より下に落ちないので見逃す
   it('PEEP を上げていても、回路が外れれば PEEP/CPAP 低下が出る', () => {
     const sim = run(inject(run(start({ peepCmH2O: 15, pinspCmH2O: 30, mode: 'PC_CMV' }), 60), (s) => ({ ...s, vent: { ...s.vent, circuitOpen: true } })), 30);
     expect(codes(sim)).toContain('PEEP_LOW');
-  }, 30_000);
+  });
 
   it('同じトラブルを同じ時刻に起こせば同じ結果になる（決定論）', () => {
     const once = () => run(exhaust(run(start({ freshGasFlowLpm: 1 }), 60)), 120).patient.gasExchange;
     expect(once()).toEqual(once());
-  }, 30_000);
+  });
 
   it('吸気 CO2 の範囲外は生理入力として拒否する（信頼境界）', () => {
     const patient = createPatient('adult-normal');
@@ -679,5 +679,5 @@ describe('吸収剤の枯渇と機器のトラブル（段階 6d）', () => {
     const r = absorberRemaining(anesState(sim).circuit);
     expect(r).toBeGreaterThanOrEqual(0);
     expect(r).toBeLessThanOrEqual(1);
-  }, 30_000);
+  });
 });
