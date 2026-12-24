@@ -14,11 +14,11 @@ const p = (value: number, unit: string, spec: Param['spec'], source: string): Pa
 
 export const PHYSIOLOGY = {
   // ---- ガス交換 ----
-  alveolarVentilationConst: p(0.863, 'mmHg·L/mL', 'edu_model', '肺胞換気式 PaCO2 = 0.863·VCO2/VA（VS targets()）'),
+  alveolarVentilationConst: p(0.863, 'mmHg·L/mL', 'spec_verified', '臨床工学講座『生体計測装置学』印刷163「PaCO2［mmHg］＝0.863×VCO2［mL/分］/VA［L/分］」（書籍検証 第13回）'),
   paco2MinMmHg: p(15, 'mmHg', 'unverified_placeholder', 'クリップ下限（VS targets()）'),
   paco2MaxMmHg: p(150, 'mmHg', 'unverified_placeholder', 'クリップ上限（VS targets()）'),
-  alveolarGasConstMmHg: p(713, 'mmHg', 'edu_model', '肺胞気式 (760−47)（VS targets()）'),
-  respiratoryQuotient: p(0.8, '-', 'edu_model', '肺胞気式の呼吸商（VS targets()）'),
+  alveolarGasConstMmHg: p(713, 'mmHg', 'spec_verified', '臨床工学講座 生体機能代行装置学『呼吸療法装置』印刷146 肺胞気式の Pb−PH2O（大気圧 760−飽和水蒸気圧 47）（書籍検証 第13回）'),
+  respiratoryQuotient: p(0.8, '-', 'spec_verified', '臨床工学講座 生体機能代行装置学『呼吸療法装置』印刷146「R：呼吸商（0.8）」（書籍検証 第13回）'),
   pao2FloorMmHg: p(20, 'mmHg', 'unverified_placeholder', 'PAO2 の下限（VS targets()）'),
   hemoglobinGPerDl: p(14, 'g/dL', 'edu_model', 'HB（VS HB・sat()）'),
   o2BindingMlPerG: p(1.34, 'mL/g', 'edu_model', '酸素含量式（VS targets()）'),
