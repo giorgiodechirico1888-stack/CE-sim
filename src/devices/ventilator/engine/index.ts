@@ -9,6 +9,8 @@ export * from './ventilator';
 
 const ventilator: DeviceModule<VentState, VentSettings> = {
   id: 'ventilator',
+  // manifest.json の exclusiveGroup と一致させる（麻酔器と同時には使えない）
+  exclusiveGroup: 'airway',
   init: initVentState,
   validate: validateVentSettings,
   onSettingsChange: onVentSettingsChange,

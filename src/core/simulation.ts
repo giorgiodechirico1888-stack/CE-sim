@@ -33,6 +33,21 @@ export function attach<S, T>(module: DeviceModule<S, T>, patient: PatientState, 
   return { module: module as DeviceModule<unknown, unknown>, state: module.init(patient, settings), settings, alarms: [] };
 }
 
+/**
+ * 同じ排他グループの機器を 2 台以上つながせない（manifest の exclusiveGroup。例: airway は人工呼吸器か麻酔器のどちらか 1 台）。
+ * 準備を始める前に、グループ名と機器名を挙げて拒否する。
+ */
+function checkExclusive(devices: DeviceSlot[]) {
+  const byGroup = new Map<string, string[]>();
+  for (const d of devices) {
+    const g = d.module.exclusiveGroup;
+    if (g) byGroup.set(g, [...(byGroup.get(g) ?? []), d.module.id]);
+  }
+  for (const [group, ids] of byGroup) {
+    if (ids.length > 1) throw new Error(`${group} の機器は同時に 1 台だけ使えます（${ids.join('・')} がつながっています）`);
+  }
+}
+
 /** 気道を担当する機器の生理入力（1 台のみ: exclusiveGroup airway） */
 function physiologyInputs(effects: DeviceEffects[]): PhysiologyInputs {
   const p = effects.map((e) => e.physiology).filter((x) => x !== undefined);
@@ -86,6 +101,7 @@ export function tick(sim: Simulation, dtMs = TICK_MS): { sim: Simulation; events
  * 準備中は時刻を進めない（tMs=0 から始まる）。
  */
 export function prepare(patient: PatientState, devices: DeviceSlot[], warmupMs = 12_000): Simulation {
+  checkExclusive(devices);
   let ds = devices;
   for (let t = 0; t < warmupMs; t += TICK_MS) ds = ds.map((d) => ({ ...d, state: d.module.step(patient, d.state, d.settings, TICK_MS) }));
   const effects = ds.map((d) => d.module.effects(patient, d.state, d.settings));
