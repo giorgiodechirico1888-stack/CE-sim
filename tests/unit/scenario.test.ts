@@ -84,9 +84,11 @@ describe('シナリオ ards-peep-titration', () => {
     expect(worse.run.pending).toEqual([]);
     expect(spo2(before)).toBeGreaterThan(95);
     expect(spo2(worse)).toBeLessThan(92);
-    // 課題「SpO2 低下アラームを認知する」が成り立つ: 何もしなければモニタの SpO2 下限アラームが出る
+    // 課題「SpO2 低下アラームを認知する」が成り立つ: 何もしなければモニタの SpO2 下限アラームが出る。
+    // 2026-12-24 の書籍照合で O2 含量の係数を 1.39／0.0031 にしたため、SpO2 が約 0.5 高くなり、
+    // 下限 90% を割るのが約 157 秒から約 177 秒に遅れた（SpO2 は最終的に約 88.9% で落ち着く）
     expect(worse.sim.devices[1]?.alarms.map((a) => a.code)).toEqual([]);
-    expect(play(worse, 10).sim.devices[1]?.alarms.map((a) => a.code)).toEqual(['SPO2_LOW']);
+    expect(play(worse, 30).sim.devices[1]?.alarms.map((a) => a.code)).toEqual(['SPO2_LOW']);
     const treated = play({ ...worse, sim: setDeviceSettings<VentSettings>(worse.sim, 'ventilator', (v) => ({ ...v, peepCmH2O: 12 })) }, 60);
     expect(spo2(treated)).toBeGreaterThan(spo2(worse) + 5);
   });
