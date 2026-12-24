@@ -598,6 +598,41 @@ test('麻酔器: 選ぶと画面が切り替わり、用手換気・酸素フラ
   expect(frames).toBeLessThan(40); // 1 つの Session なら 1 フレームにつき 1 回
 });
 
+test('麻酔器: CO2 吸収剤を使い切ると再呼吸のアラームが出て、回路を外すと PEEP 低下が出る', async ({ page }) => {
+  // 模擬時間で 12 分ぶん進めるので、既定の 30 秒では足りない（遅い CI では 1 分前後かかる）
+  test.setTimeout(120_000);
+  await page.clock.install();
+  await page.goto('/');
+  await page.getByLabel('気道の機器（同時に 1 台）').selectOption('anesthesia');
+  const nums = page.locator('#anes-numerics'), value = (label: string) => nums.locator(`dt:text-is("${label}") + dd`);
+  const alarms = page.locator('#anes-alarms');
+  // 低流量にすると再呼吸が増え、吸収剤が枯れたときの影響が大きくなる
+  await page.getByText('すべての設定とアラーム設定').click();
+  await page.getByLabel('新鮮ガス流量 [L/min]').fill('1');
+  await page.getByRole('button', { name: '設定を適用' }).click();
+  await advance(page, 60_000);
+  await expect(value('吸気 CO2 FiCO2')).toHaveText('0.0 mmHg');
+  await expect(value('CO2 吸収剤の残り（教育用）')).toHaveText(/^(99|100) %$/);
+
+  await page.getByText('トラブルを起こす（教員用）').click();
+  await page.getByRole('button', { name: 'CO2 吸収剤を使い切らせる' }).click();
+  await advance(page, 300_000);
+  await expect(alarms).toContainText('吸気 CO2 上昇');
+  await expect(value('吸気 CO2 FiCO2')).not.toHaveText('0.0 mmHg');
+  await expect(value('CO2 吸収剤の残り（教育用）')).toHaveText('0 %');
+
+  await page.getByRole('button', { name: 'CO2 吸収剤を新品に替える' }).click();
+  await advance(page, 300_000);
+  await expect(alarms).not.toContainText('吸気 CO2 上昇');
+
+  await page.getByRole('button', { name: '回路を外す' }).click();
+  await advance(page, 40_000);
+  await expect(alarms).toContainText('PEEP/CPAP 低下');
+  await page.getByRole('button', { name: '回路をつなぐ' }).click();
+  await advance(page, 60_000);
+  await expect(alarms).not.toContainText('PEEP/CPAP 低下');
+});
+
 test('麻酔器: シナリオの実行中は気道の機器を変えられない', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'シナリオを開始' }).click();

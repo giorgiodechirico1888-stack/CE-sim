@@ -1,9 +1,9 @@
 import type { Alarm, DeviceModule } from '../../../core/device';
 import { PHYSIOLOGY } from '../../../core/patient/params';
 import ventilator, { minuteStats, type VentState } from '../../ventilator/engine';
-import { initCircuit, physiologyFio2, stepCircuit, type CircuitState } from './circuit';
+import { initCircuit, inspiredCo2MmHg, physiologyFio2, stepCircuit, type CircuitState } from './circuit';
 import { ANES as K } from './params';
-import { openVaporizer, toVentSettings, validateAnesthesiaSettings, type AnesthesiaSettings } from './adapter';
+import { isMachineMode, openVaporizer, toVentSettings, validateAnesthesiaSettings, type AnesthesiaSettings } from './adapter';
 import { initAgent, macOf, stepAgent, type AgentState } from './vaporizer';
 
 export * from './adapter';
@@ -17,8 +17,10 @@ export { ANES, ANES_RANGES } from './params';
  * 回路のガス収支と換気の制御だけ。換気の力学は人工呼吸器エンジンに設定を写して任せる（Atlan はピストン式で
  * 新鮮ガスが一回換気量に乗らないので、この共有が実機側からも支持される）。
  *
- * 段階 6c まで: 画面・用手換気（MAN/SPON）・O2 フラッシュ・O2 センサーの表示・気化器と麻酔薬（MAC）。無いもの: 吸収剤の枯渇と
- * 機器トラブル（6d）、始業点検（6e）、アラームの発生遅延・格上げ・ラッチ（Phase 3c と共通の別 PR）。
+ * 段階 6d まで: 画面・用手換気（MAN/SPON）・O2 フラッシュ・O2 センサーの表示・気化器と麻酔薬（MAC）・
+ * CO2 吸収剤の枯渇・回路外れ・酸素供給の途絶・O2 センサーの故障。
+ * 無いもの: 回路のリークと余剰ガス排除の閉塞（圧の模型が要る）、始業点検（6e）、
+ * アラームの発生遅延・格上げ・ラッチ（Phase 3c と共通の別 PR）。
  */
 export interface AnesthesiaState {
   vent: VentState;
@@ -27,12 +29,32 @@ export interface AnesthesiaState {
   sensorFo2: number;
   /** 揮発性麻酔薬の濃度（回路・吸気・呼気終末） */
   agent: AgentState;
+  /** 機器のトラブル（段階 6d）。画面やシナリオから注入する */
+  faults: AnesthesiaFaults;
 }
 
+/**
+ * 注入できる機器のトラブル（段階 6d）。回路外れは人工呼吸器エンジンが持つ `vent.circuitOpen` を使う。
+ * いずれも設定ではなく内部状態なので、`setDeviceState` で切り替える（人工呼吸器の回路開放と同じ作り）。
+ */
+export interface AnesthesiaFaults {
+  /** 酸素の供給が途絶えた。新鮮ガスは空気になり、急速酸素供給も効かない（教員判断 2026-12-24 §6-8） */
+  o2SupplyFailed: boolean;
+  /** O2 センサーの故障。表示が固まるだけで、患者が吸うガスは変わらない（設計案 §3） */
+  o2SensorFailed: boolean;
+}
+
+export const NO_FAULTS: AnesthesiaFaults = { o2SupplyFailed: false, o2SensorFailed: false };
+
 /** 新鮮ガスの流量と酸素濃度（酸素フラッシュを押している間は純酸素を高流量で流す） */
-const freshGas = (set: AnesthesiaSettings) => set.o2Flush
-  ? { flowLpm: K.o2FlushLpm.value, o2Fraction: 1 }
-  : { flowLpm: set.freshGasFlowLpm, o2Fraction: set.freshGasO2Pct / 100 };
+function freshGas(set: AnesthesiaSettings, faults: AnesthesiaFaults) {
+  // 酸素の供給が途絶えると、酸素の配管から来るガスは無くなる。
+  // 低酸素防止装置は扱わない（N2O 非対応。教員判断 2026-12-24 §6-8）ので、空気に切り替わるだけとする
+  if (faults.o2SupplyFailed) return { flowLpm: set.freshGasFlowLpm, o2Fraction: K.roomAirO2Fraction.value };
+  return set.o2Flush
+    ? { flowLpm: K.o2FlushLpm.value, o2Fraction: 1 }
+    : { flowLpm: set.freshGasFlowLpm, o2Fraction: set.freshGasO2Pct / 100 };
+}
 
 /** 回路のガス収支に使う分時換気量 L/min（直近の呼吸の実測。まだ無ければ設定から。PC-CMV は設定の VT が出る保証が無い） */
 function minuteVolumeLpm(s: VentState, set: AnesthesiaSettings): number {
@@ -69,6 +91,7 @@ const anesthesia: DeviceModule<AnesthesiaState, AnesthesiaSettings> = {
     circuit: initCircuit(set.freshGasO2Pct / 100),
     sensorFo2: set.freshGasO2Pct / 100,
     agent: initAgent(openVaporizer(set)?.agent ?? 'sevoflurane'),
+    faults: NO_FAULTS,
   }),
 
   validate: validateAnesthesiaSettings,
@@ -84,18 +107,24 @@ const anesthesia: DeviceModule<AnesthesiaState, AnesthesiaSettings> = {
     // 麻酔薬は自発呼吸を用量依存性に抑える（教員判断 2026-12-24 §6-5: Core の生理式は変えず機器側で表す）。
     // 吸気努力を下げ、回数をやや上げるので分時換気量は下がる
     const vent = ventilator.step(depressSpontaneous(patient, macNow(s, patient)), s.vent, toVentSettings(set), dtMs);
-    const gas = freshGas(set);
+    const gas = freshGas(set, s.faults);
     const mvLpm = minuteVolumeLpm(vent, set);
     const circuit = stepCircuit(s.circuit, {
       freshGasFlowLpm: gas.flowLpm,
       freshGasO2Fraction: gas.o2Fraction,
       minuteVolumeLpm: mvLpm,
-      // 酸素消費量は患者の生理定数を使う（定数の二重定義を避ける）
+      // 酸素消費量・二酸化炭素産生量は患者の生理定数を使う（定数の二重定義を避ける）
       vo2MlPerMin: PHYSIOLOGY.apneaVo2MlPerMin.value,
+      vco2MlPerMin: patient.gasExchange.vco2MlPerMin ?? PHYSIOLOGY.defaultVco2MlPerMin.value,
+      paco2MmHg: patient.gasExchange.paco2MmHg,
+      disconnected: vent.circuitOpen,
     }, dtMs / 1000);
-    // O2 センサーは一次遅れで回路の濃度に追いつく（表示とアラームだけに使う）
+    // O2 センサーは一次遅れで回路の濃度に追いつく（表示とアラームだけに使う）。
+    // 故障すると表示が固まる。患者が吸うガスは変わらないので、薄いガスに気づけなくなるのがトラブルの本体
     const dtS = dtMs / 1000;
-    const sensorFo2 = s.sensorFo2 + (circuit.fo2Inspired - s.sensorFo2) * (1 - Math.exp(-dtS / K.o2SensorTauS.value));
+    const sensorFo2 = s.faults.o2SensorFailed
+      ? s.sensorFo2
+      : s.sensorFo2 + (circuit.fo2Inspired - s.sensorFo2) * (1 - Math.exp(-dtS / K.o2SensorTauS.value));
     // 気化器を別の薬に替えたら前の薬の濃度は捨てる
     // shortcut: 薬を替えた直後の前の薬の洗い出しを表さない。2 剤の同時追跡が要るので、学習目標に入ったら区画を薬ごとに持つ
     const vapor = openVaporizer(set);
@@ -108,7 +137,7 @@ const anesthesia: DeviceModule<AnesthesiaState, AnesthesiaSettings> = {
       minuteVolumeLpm: mvLpm,
       vo2MlPerMin: PHYSIOLOGY.apneaVo2MlPerMin.value,
     }, dtS);
-    return { vent, circuit, sensorFo2, agent };
+    return { vent, circuit, sensorFo2, agent, faults: s.faults };
   },
 
   effects(patient, s, set) {
@@ -119,7 +148,13 @@ const anesthesia: DeviceModule<AnesthesiaState, AnesthesiaSettings> = {
     const mac = macNow(s, patient);
     return {
       ...base,
-      physiology: { ...base.physiology, fio2: physiologyFio2(measured), anestheticMac: mac },
+      physiology: {
+        ...base.physiology,
+        fio2: physiologyFio2(measured),
+        anestheticMac: mac,
+        // 回路外れの間は吸気も回路から来ないので、再呼吸は起きない
+        inspiredCo2MmHg: s.vent.circuitOpen ? 0 : inspiredCo2MmHg(s.circuit),
+      },
       patient: {
         ...base.patient,
         gasExchange: {
@@ -147,6 +182,25 @@ const anesthesia: DeviceModule<AnesthesiaState, AnesthesiaSettings> = {
     if (s.sensorFo2 * 100 < set.fio2LoPct) {
       a.push({ code: 'FIO2_LOW', priority: 'high', label: '吸入酸素濃度下限' });
     }
+    // 段階 6d のトラブル
+    // 回路外れ・リークの検知（『Atlan A350 取扱説明書』PDF p.252「PEEP/CPAP 低下」、中優先度）。
+    // 絶対値ではなく PEEP からの差で見る。絶対値にすると、PEEP を上げた状態のリークを見逃し、
+    // 逆に小さな一回換気量や APL を絞った用手換気（押す圧が APL の下限 5 cmH2O まで落ちる）で誤報する。
+    // 自発呼吸では機器が押さないので出さない。回路が外れていれば圧はかからない
+    const pip = v.circuitOpen ? 0 : v.last?.PIP;
+    const peepBase = isMachineMode(set.mode) ? set.peepCmH2O : 0;
+    if (set.mode !== 'SPON' && v.t - v.modeT > K.mvLowWarmupS.value && pip !== undefined && pip < peepBase + K.peepLowMarginCmH2O.value) {
+      a.push({ code: 'PEEP_LOW', priority: 'medium', label: 'PEEP/CPAP 低下' });
+    }
+    // 『Atlan A350 取扱説明書』PDF p.247「inCO2 上昇」（中優先度）
+    if (inspiredCo2MmHg(s.circuit) > K.fico2HighMmHg.value && !v.circuitOpen) {
+      a.push({ code: 'FICO2_HIGH', priority: 'medium', label: '吸気 CO2 上昇（CO2 の再呼吸）' });
+    }
+    // 『Atlan A350 取扱説明書』PDF p.251「O2 配管供給低下」（高優先度）
+    if (s.faults.o2SupplyFailed) a.push({ code: 'O2_SUPPLY_LOW', priority: 'high', label: 'O2 配管供給低下' });
+    // O2 センサーの故障にアラームは出さない。表示が固まったまま黙って嘘をつくのがこのトラブルで、
+    // 機器が教えてくれるなら学ぶことが無くなる。気づく手立ては始業点検の 21% 較正（6e）と、
+    // 新鮮ガスを変えても表示が動かないことに気づくこと（『TEXT 麻酔・蘇生学 改訂4版』PDF p.218）
     return a;
   },
 };
