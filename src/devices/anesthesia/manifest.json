@@ -7,7 +7,7 @@
   "entry": "devices/anesthesia/engine/index.ts",
   "patientStateRange": "^0.2.0",
   "reads": ["respiratory", "gasExchange.paco2MmHg", "circulation.mapMmHg"],
-  "writes": ["respiratory.pawCmH2O", "respiratory.flowLps", "respiratory.volumeAboveFrcMl", "respiratory.autoPeepCmH2O", "gasExchange.fio2", "gasExchange.etco2MmHg"],
+  "writes": ["respiratory.pawCmH2O", "respiratory.flowLps", "respiratory.volumeAboveFrcMl", "respiratory.autoPeepCmH2O", "gasExchange.fio2", "gasExchange.etco2MmHg", "gasExchange.anesthetic"],
   "exclusiveGroup": "airway",
   "internalStepMs": 1,
   "alarms": [

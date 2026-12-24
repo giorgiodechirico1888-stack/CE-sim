@@ -18,6 +18,8 @@ export interface PhysiologyInputs {
   holdPaco2Rise?: boolean;
   /** 無呼吸の継続時間 s（MR-009: FRC の酸素貯蔵が減って PAO2 が下がる）。無いときは 0 */
   apneaDurationS?: number;
+  /** 揮発性麻酔薬の MAC（呼気終末濃度 ÷ 年齢を考えた MAC）。血圧を下げ、低血圧→頻脈の反射を鈍らせる。無いときは 0 */
+  anestheticMac?: number;
 }
 
 const clamp = (x: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, x));
@@ -77,19 +79,26 @@ export function targets(patient: PatientState, inp: PhysiologyInputs) {
 
   const spo2Now = saturation(g.pao2MmHg) * 100;
   const hyperCo2 = Math.max(0, g.paco2MmHg - M.hypercapniaThresholdMmHg.value);
+  // 教員判断 2026-12-24 §6-3: MAC → 血圧は乗算で、MR-001 の下限クリップの内側に置く
+  const mac = Math.max(0, inp.anestheticMac ?? 0);
+  const macMapFactor = 1 - M.macMapFractionPerMac.value * Math.min(mac, M.macMapCapMac.value);
   const map = Math.max(
     M.mapFloorMmHg.value, // MR-001: 線形式のままだと極端な Pmean・auto-PEEP で負になる
+    macMapFactor * (
     M.baselineMapMmHg.value -
     Math.max(0, inp.meanAirwayPressureCmH2O - M.mapPmeanThresholdCmH2O.value) * M.mapPerPmeanMmHgPerCmH2O.value -
     inp.autoPeepCmH2O * M.mapPerAutoPeepMmHgPerCmH2O.value +
     hyperCo2 * M.mapPerPaco2MmHgPerMmHg.value -
-    Math.max(0, M.mapHypoxiaThresholdPct.value - spo2Now) * M.mapPerHypoxiaMmHgPerPct.value,
+    Math.max(0, M.mapHypoxiaThresholdPct.value - spo2Now) * M.mapPerHypoxiaMmHgPerPct.value),
   );
+  // 教員判断 2026-12-24 §6-4: 低血圧→頻脈のゲインを MAC で減弱させる（薬剤別の心拍数作用は入れない）
+  // 頭打ちは MAP・自発呼吸の抑制と同じ 2 MAC にそろえる（反射が完全に消える濃度は決めない）
+  const baroGain = Math.max(0, 1 - M.macBaroFractionPerMac.value * Math.min(mac, M.macMapCapMac.value));
   const hr =
     M.baselineHrBpm.value +
     Math.max(0, M.hrHypoxiaThresholdPct.value - spo2Now) * M.hrPerHypoxiaBpmPerPct.value +
     hyperCo2 * M.hrPerPaco2BpmPerMmHg.value +
-    Math.max(0, M.hrHypotensionThresholdMmHg.value - map) * M.hrPerHypotensionBpmPerMmHg.value;
+    Math.max(0, M.hrHypotensionThresholdMmHg.value - map) * M.hrPerHypotensionBpmPerMmHg.value * baroGain;
   return { paco2MmHg: paco2, pao2MmHg: pao2, mapMmHg: map, hrBpm: hr, shuntFraction: s };
 }
 

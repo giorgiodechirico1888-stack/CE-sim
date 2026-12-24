@@ -50,6 +50,10 @@ export const PHYSIOLOGY = {
   hrPerHypoxiaBpmPerPct: p(1.6, '/min/%', 'unverified_placeholder', 'VS targets()'),
   hrPerPaco2BpmPerMmHg: p(0.5, '/min/mmHg', 'unverified_placeholder', 'VS targets()'),
   hrHypotensionThresholdMmHg: p(90, 'mmHg', 'unverified_placeholder', 'VS targets()'),
+  // 揮発性麻酔薬（MAC）の循環への作用（教員判断 2026-12-24 §6-3・§6-4）
+  macMapFractionPerMac: p(0.2, '/MAC', 'edu_model', '1 MAC あたり平均血圧が下がる割合（乗算。MAP 下限 40 の内側で掛ける）。atlan-sim circulation.ts の edu_model 値で文献値ではない。濃度依存性に血圧が下がる向きは『看護のための最新医学講座26 麻酔科学』PDF p.54（MR-022、要専門家確認）'),
+  macMapCapMac: p(2, 'MAC', 'edu_model', 'MAP 低下の頭打ち（MR-022）'),
+  macBaroFractionPerMac: p(0.3, '/MAC', 'unverified_placeholder', '1 MAC あたり低血圧→頻脈のゲインが減る割合。揮発性麻酔薬は交感神経活動の低下・圧受容器反射の減弱を伴う（『看護のための最新医学講座26 麻酔科学』PDF p.54）が、減弱の大きさに出典は無い（MR-023、要専門家確認）'),
   hrPerHypotensionBpmPerMmHg: p(0.7, '/min/mmHg', 'unverified_placeholder', 'VS targets()'),
   pulsePressureMmHg: p(40, 'mmHg', 'unverified_placeholder', 'SBP/DBP 分配用（CE-sim 追加。vent-sim は MAP のみ）'),
   // ---- 応答の時定数・無呼吸 ----

@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { createPatient } from '../../src/core/patient/presets';
 import { PHYSIOLOGY } from '../../src/core/patient/params';
+import { targets } from '../../src/core/patient/physiology';
 import { attach, prepare, setDeviceSettings, tick, type Simulation } from '../../src/core/simulation';
 import anesthesia, {
-  ANES, DEFAULT_ANESTHESIA_SETTINGS as DEF, initCircuit, inspPhaseS, pauseS, physiologyFio2, stepCircuit, toVentSettings,
+  ANES, DEFAULT_ANESTHESIA_SETTINGS as DEF, initCircuit, macAtAge, openVaporizer, inspPhaseS, pauseS, physiologyFio2, stepCircuit, toVentSettings,
   validateAnesthesiaSettings, type AnesthesiaSettings, type AnesthesiaState,
 } from '../../src/devices/anesthesia/engine';
 import monitor, { DEFAULT_MONITOR_SETTINGS } from '../../src/devices/monitor/engine';
-import ventilator, { SETTING_RANGES, type VentState } from '../../src/devices/ventilator/engine';
+import ventilator, { minuteStats, SETTING_RANGES, type VentState } from '../../src/devices/ventilator/engine';
 import anesManifest from '../../src/devices/anesthesia/manifest.json';
 
 const start = (s: Partial<AnesthesiaSettings> = {}, preset = 'adult-normal') => {
@@ -410,5 +411,158 @@ describe('段階 6b のレビューで足した検査', () => {
         expect(x, `${mode} ${k}`).toBeLessThanOrEqual(max);
       }
     }
+  });
+});
+
+describe('気化器と麻酔薬（段階 6c）', () => {
+  const macOfSim = (sim: Simulation) => {
+    const s = anesState(sim);
+    return s.agent.alveolarPct / macAtAge(s.agent.agent, sim.patient.demographics.ageY);
+  };
+
+  it('MAC は資料の値で、年齢が 10 歳上がると 7.2% 減る', () => {
+    expect(macAtAge('sevoflurane', 40)).toBeCloseTo(1.71, 6);
+    expect(macAtAge('desflurane', 40)).toBeCloseTo(6, 6);
+    expect(macAtAge('sevoflurane', 50)).toBeCloseTo(1.71 * 0.928, 6);
+    expect(macAtAge('sevoflurane', 30)).toBeGreaterThan(macAtAge('sevoflurane', 40));
+  });
+
+  it('2 連インターロック: 気化器を 2 つ同時には開けられない', () => {
+    expect(validateAnesthesiaSettings({ ...DEF, sevofluranePct: 2 })).toEqual([]);
+    expect(validateAnesthesiaSettings({ ...DEF, desfluranePct: 6 })).toEqual([]);
+    const e = validateAnesthesiaSettings({ ...DEF, sevofluranePct: 2, desfluranePct: 6 });
+    expect(e.length).toBe(1);
+    expect(e[0]).toContain('インターロック');
+  });
+
+  it('気化器を開けると吸気濃度・呼気終末濃度・MAC が上がり、取り込みの間は呼気が吸気より低い', () => {
+    const sim = run(start({ sevofluranePct: 2, freshGasFlowLpm: 6 }), 300);
+    const s = anesState(sim);
+    expect(s.agent.inspiredPct).toBeGreaterThan(1);
+    expect(s.agent.alveolarPct).toBeGreaterThan(0.5);
+    expect(s.agent.alveolarPct).toBeLessThan(s.agent.inspiredPct);
+    expect(macOfSim(sim)).toBeGreaterThan(0.3);
+    // 気化器が閉じたままなら麻酔薬は入らない
+    expect(anesState(run(start({ freshGasFlowLpm: 6 }), 300)).agent.alveolarPct).toBe(0);
+  });
+
+  it('低流量では吸気濃度が気化器の設定よりはっきり低い（吸気・呼気の濃度測定が要る理由）', () => {
+    const insp = (freshGasFlowLpm: number) => anesState(run(start({ sevofluranePct: 4, freshGasFlowLpm, fio2LoPct: 21 }), 120)).agent.inspiredPct;
+    expect(insp(0.5)).toBeLessThan(insp(8) * 0.8);
+    expect(insp(8)).toBeLessThanOrEqual(4);
+  });
+
+  it('血液／ガス分配係数が小さいデスフルランのほうが速く立ち上がる', () => {
+    const rise = (set: Partial<AnesthesiaSettings>) => {
+      const s = anesState(run(start({ ...set, freshGasFlowLpm: 6 }), 120)).agent;
+      return s.alveolarPct / s.inspiredPct;
+    };
+    expect(rise({ desfluranePct: 6 })).toBeGreaterThan(rise({ sevofluranePct: 2 }));
+  });
+
+  it('気化器を別の薬に替えると前の薬の濃度は捨てる', () => {
+    let sim = run(start({ sevofluranePct: 2, freshGasFlowLpm: 6 }), 120);
+    expect(anesState(sim).agent.agent).toBe('sevoflurane');
+    sim = setDeviceSettings<AnesthesiaSettings>(sim, 'anesthesia', (x) => ({ ...x, sevofluranePct: 0, desfluranePct: 6 }));
+    sim = tick(sim).sim;
+    const s = anesState(sim).agent;
+    expect(s.agent).toBe('desflurane');
+    expect(s.alveolarPct).toBeLessThan(0.1);
+  });
+
+  it('MAC は血圧を乗算で下げ、下限 40 mmHg の内側で効く', () => {
+    const patient = createPatient('adult-normal');
+    const base = { alveolarVentilationLpm: 5, fio2: 0.5, peepCmH2O: 5, meanAirwayPressureCmH2O: 8, autoPeepCmH2O: 0, apnea: false };
+    const map0 = targets(patient, base).mapMmHg;
+    const map1 = targets(patient, { ...base, anestheticMac: 1 }).mapMmHg;
+    expect(map1).toBeCloseTo(map0 * (1 - PHYSIOLOGY.macMapFractionPerMac.value), 6);
+    // 頭打ち: 2 MAC より濃くしても下がり続けない
+    expect(targets(patient, { ...base, anestheticMac: 3 }).mapMmHg).toBeCloseTo(targets(patient, { ...base, anestheticMac: 2 }).mapMmHg, 6);
+    // 下限の内側（極端な条件でも 40 mmHg を割らない）
+    expect(targets(patient, { ...base, meanAirwayPressureCmH2O: 40, autoPeepCmH2O: 20, anestheticMac: 2 }).mapMmHg).toBeGreaterThanOrEqual(PHYSIOLOGY.mapFloorMmHg.value);
+  });
+
+  it('MAC は低血圧→頻脈の反射を鈍らせる（同じ血圧でも心拍数の上がり方が小さい）', () => {
+    const patient = createPatient('adult-normal');
+    // 平均気道内圧を上げて血圧を下げ、反射が働く状況をつくる
+    const base = { alveolarVentilationLpm: 5, fio2: 0.5, peepCmH2O: 5, meanAirwayPressureCmH2O: 25, autoPeepCmH2O: 0, apnea: false };
+    const t0 = targets(patient, base), t1 = targets(patient, { ...base, anestheticMac: 1 });
+    expect(t1.mapMmHg).toBeLessThan(t0.mapMmHg);
+    // 同じ血圧なら減弱しない場合より心拍数の上がり方が小さい（血圧自体は下がるので心拍数は上がる）
+    const unattenuated = (t: { mapMmHg: number; hrBpm: number }) =>
+      PHYSIOLOGY.baselineHrBpm.value
+      + Math.max(0, PHYSIOLOGY.hrHypotensionThresholdMmHg.value - t.mapMmHg) * PHYSIOLOGY.hrPerHypotensionBpmPerMmHg.value;
+    expect(t1.hrBpm).toBeLessThan(unattenuated(t1));
+    expect(t0.hrBpm).toBeCloseTo(unattenuated(t0), 6);
+    expect(t1.hrBpm).toBeGreaterThan(t0.hrBpm);
+  });
+
+  it('麻酔薬は自発呼吸を抑える（分時換気量が下がる）', () => {
+    const patient = createPatient('adult-normal');
+    const spont = { ...patient, respiratory: { ...patient.respiratory, spontaneousEffortCmH2O: 8, spontaneousRrPerMin: 14 } };
+    const mv = (set: Partial<AnesthesiaSettings>) => {
+      const sim = run(prepare(spont, [attach(anesthesia, spont, { ...DEF, mode: 'SPON', freshGasFlowLpm: 6, ...set })]), 300);
+      return minuteStats(anesState(sim).vent).MV;
+    };
+    expect(mv({ sevofluranePct: 3 })).toBeLessThan(mv({}) * 0.9);
+  }, 30_000);
+
+  it('麻酔薬の値は患者状態と生理入力に出る（manifest の writes と一致）', () => {
+    const sim = run(start({ sevofluranePct: 2, freshGasFlowLpm: 6 }), 120);
+    const a = sim.patient.gasExchange.anesthetic;
+    expect(a?.agent).toBe('sevoflurane');
+    expect(a?.etPct).toBeGreaterThan(0);
+    expect(a?.mac).toBeCloseTo(macOfSim(sim), 6);
+    expect(anesManifest.writes).toContain('gasExchange.anesthetic');
+  });
+
+  it('同じ設定・同じ時間なら同じ結果（決定論）', () => {
+    const one = () => JSON.stringify(anesState(run(start({ sevofluranePct: 2, freshGasFlowLpm: 6 }), 60)).agent);
+    expect(one()).toBe(one());
+  });
+
+  it('急速酸素供給は気化器を通らないので、押している間は麻酔薬が薄まる', () => {
+    let sim = run(start({ sevofluranePct: 4, freshGasFlowLpm: 2 }), 300);
+    const before = anesState(sim).agent;
+    expect(before.inspiredPct).toBeGreaterThan(1);
+    sim = setDeviceSettings<AnesthesiaSettings>(sim, 'anesthesia', (x) => ({ ...x, o2Flush: true }));
+    sim = run(sim, 30);
+    const after = anesState(sim).agent;
+    expect(after.inspiredPct).toBeLessThan(before.inspiredPct * 0.5);
+    expect(after.alveolarPct).toBeLessThan(before.alveolarPct);
+  }, 30_000);
+
+  it('気化器を閉じると洗い出され、低流量ほど遅い', () => {
+    const wash = (freshGasFlowLpm: number) => {
+      let sim = run(start({ sevofluranePct: 2, freshGasFlowLpm, fio2LoPct: 21 }), 300);
+      const peak = anesState(sim).agent.alveolarPct;
+      sim = setDeviceSettings<AnesthesiaSettings>(sim, 'anesthesia', (x) => ({ ...x, sevofluranePct: 0 }));
+      sim = run(sim, 300);
+      return anesState(sim).agent.alveolarPct / peak;
+    };
+    const slow = wash(0.5), fast = wash(6);
+    expect(fast).toBeLessThan(1);
+    expect(slow).toBeGreaterThan(fast);
+  }, 60_000);
+
+  it('気化器のダイアルは境界まで受け付け、範囲外とデスフルランの 0〜2 Vol% は拒否する', () => {
+    for (const s of [{ sevofluranePct: 0 }, { sevofluranePct: 8 }, { desfluranePct: 2 }, { desfluranePct: 18 }]) {
+      expect(validateAnesthesiaSettings({ ...DEF, ...s }), JSON.stringify(s)).toEqual([]);
+    }
+    for (const s of [{ sevofluranePct: 8.1 }, { sevofluranePct: -1 }, { sevofluranePct: NaN }, { sevofluranePct: Infinity },
+      { desfluranePct: 1 }, { desfluranePct: 18.1 }]) {
+      expect(validateAnesthesiaSettings({ ...DEF, ...s }).length, JSON.stringify(s)).toBeGreaterThan(0);
+    }
+  });
+
+  it('検査を通さずに両方開けたまま動かそうとしても、黙って片方を選ばない', () => {
+    expect(() => openVaporizer({ ...DEF, sevofluranePct: 0.2, desfluranePct: 18 })).toThrow(/インターロック/);
+  });
+
+  it('MAC の範囲外は生理入力として拒否する（信頼境界）', () => {
+    const patient = createPatient('adult-normal');
+    const bad = { physiology: { alveolarVentilationLpm: 5, fio2: 0.5, peepCmH2O: 5, meanAirwayPressureCmH2O: 8, autoPeepCmH2O: 0, apnea: false, anestheticMac: 99 } };
+    const fake = { ...anesthesia, id: 'anesthesia', effects: () => bad };
+    expect(() => prepare(patient, [attach(fake, patient, { ...DEF })])).toThrow(/MAC/);
   });
 });

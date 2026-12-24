@@ -50,6 +50,9 @@ function checkExclusive(devices: DeviceSlot[]) {
 }
 
 /** 気道を担当する機器の生理入力（1 台のみ: exclusiveGroup airway） */
+/** 生理入力として受け付ける MAC の上限（気化器を全開にしても届かない値。信頼境界の番人） */
+const MAX_ANESTHETIC_MAC = 10;
+
 function physiologyInputs(effects: DeviceEffects[]): PhysiologyInputs {
   const p = effects.map((e) => e.physiology).filter((x) => x !== undefined);
   if (p.length !== 1) throw new Error(`気道を担当する機器はちょうど 1 台必要（現在 ${p.length} 台）`);
@@ -61,6 +64,8 @@ function physiologyInputs(effects: DeviceEffects[]): PhysiologyInputs {
   // 下限は室内気の 0.21 ではなく PHYSIOLOGY.minFio2（MR-024）。麻酔器の低流量では回路の酸素が室内気より薄くなる
   const minFio2 = PHYSIOLOGY.minFio2.value;
   if (!(fio2 >= minFio2 && fio2 <= 1)) throw new Error(`FiO2 が範囲外: ${fio2}（${minFio2}〜1）`);
+  const mac = i.anestheticMac ?? 0;
+  if (!(mac >= 0 && mac <= MAX_ANESTHETIC_MAC)) throw new Error(`麻酔薬の MAC が範囲外: ${mac}（0〜${MAX_ANESTHETIC_MAC}）`);
   return i as PhysiologyInputs;
 }
 

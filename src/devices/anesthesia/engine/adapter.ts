@@ -1,6 +1,7 @@
 import { DEFAULT_SETTINGS as VENT_DEFAULTS, type VentSettings } from '../../ventilator/engine';
 import { VENT } from '../../ventilator/engine/params';
 import { ANES, ANES_RANGES as R } from './params';
+import type { Agent } from './vaporizer';
 
 /**
  * 麻酔器の設定を人工呼吸器エンジンの設定へ写す（[設計案 04](../../../../docs/04-anesthesia-design.md) §3）。
@@ -25,6 +26,9 @@ export type BagStrength = 'weak' | 'mid' | 'strong';
  * ventAlarms だけで、麻酔器は ventAlarms を使わず自分の設定で無呼吸を判定する
  */
 const NO_BACKUP_S = 1e9;
+
+/** デスフルラン気化器の最小設定 Vol%（0 から 2 へ飛ぶ。『気化器(デスフルラン)取扱説明書』PDF p.16・p.100） */
+export const DESFLURANE_MIN_PCT = 2;
 
 /** バッグを押す強さ cmH2O（APL 弁で頭打ちになる前の圧） */
 export const bagPressureCmH2O = (b: BagStrength) =>
@@ -58,6 +62,19 @@ export interface AnesthesiaSettings {
   aplCmH2O: number;
   /** 酸素フラッシュ（押している間だけ純酸素を高流量で流す） */
   o2Flush: boolean;
+  /** セボフルラン気化器の濃度調節ダイアル Vol%（0 で気化器オフ） */
+  sevofluranePct: number;
+  /** デスフルラン気化器の濃度調節ダイアル Vol%（0 で気化器オフ） */
+  desfluranePct: number;
+}
+
+/** いま開いている気化器（2 連インターロックがあるので高々 1 つ）。どちらも閉じていれば undefined */
+export function openVaporizer(set: AnesthesiaSettings): { agent: Agent; dialPct: number } | undefined {
+  // インターロックは「検知して止める」機構。検査を通さずに step() を呼ぶ経路でも、黙ってどちらかを選ばない
+  if (set.sevofluranePct > 0 && set.desfluranePct > 0) throw new Error('気化器が 2 つとも開いている（2 連インターロック）');
+  if (set.sevofluranePct > 0) return { agent: 'sevoflurane', dialPct: set.sevofluranePct };
+  if (set.desfluranePct > 0) return { agent: 'desflurane', dialPct: set.desfluranePct };
+  return undefined;
 }
 
 /** 既定値。新鮮ガス 2 L/min・O2 50% は atlan-sim の既定（unverified_placeholder） */
@@ -67,6 +84,7 @@ export const DEFAULT_ANESTHESIA_SETTINGS: AnesthesiaSettings = {
   freshGasFlowLpm: 2, freshGasO2Pct: 50,
   mvLoLpm: 3, apneaS: 20, fio2LoPct: 30,
   bagStrength: 'mid', aplCmH2O: 20, o2Flush: false,
+  sevofluranePct: 0, desfluranePct: 0,
 };
 
 export const periodS = (set: AnesthesiaSettings) => 60 / set.rrPerMin;
@@ -119,6 +137,16 @@ export function validateAnesthesiaSettings(set: AnesthesiaSettings): string[] {
   for (const [k, [min, max]] of Object.entries(R)) {
     const v = set[k as keyof typeof R];
     if (!(Number.isFinite(v) && v >= min && v <= max)) e.push(`${k}: ${v} は ${min}〜${max} の範囲外`);
+  }
+  // 2 連インターロック: 気化器は同時に 1 つしか開けられない（『気化器取扱説明書』PDF p.66 Interlock 2。
+  // 働かないと 2 剤投与・混合投与になる）
+  if (set.sevofluranePct > 0 && set.desfluranePct > 0) {
+    e.push('気化器は同時に 1 つしか開けられない（2 連インターロック）。どちらかを 0 にする');
+  }
+  // デスフルラン気化器は 0（オフ）と 2〜18 Vol% で、その間の設定は実機に無い
+  // （『気化器(デスフルラン)取扱説明書』PDF p.16・p.100）
+  if (set.desfluranePct > 0 && set.desfluranePct < DESFLURANE_MIN_PCT) {
+    e.push(`デスフルラン気化器 ${set.desfluranePct} Vol% は設定できない（0 か ${DESFLURANE_MIN_PCT}〜18 Vol%）`);
   }
   if (e.length) return e;
   // 相互制約。黙って丸めず、入口で拒否する（人工呼吸器と同じ考え方。教員判断 2026-12-07）

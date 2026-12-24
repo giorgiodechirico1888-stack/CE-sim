@@ -44,6 +44,8 @@ export interface PatientState {
     ph?: number;
     hco3MEqPerL?: number;
     vco2MlPerMin?: number;
+    /** 揮発性麻酔薬（麻酔器が書く測定値）。agent は薬の id、etPct は呼気終末濃度 Vol%、mac は年齢を考えた MAC の倍数 */
+    anesthetic?: { agent: string; etPct: number; mac: number };
   };
   circulation: {
     hrBpm: number;
