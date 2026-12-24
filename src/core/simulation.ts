@@ -52,6 +52,8 @@ function checkExclusive(devices: DeviceSlot[]) {
 /** 気道を担当する機器の生理入力（1 台のみ: exclusiveGroup airway） */
 /** 生理入力として受け付ける MAC の上限（気化器を全開にしても届かない値。信頼境界の番人） */
 const MAX_ANESTHETIC_MAC = 10;
+/** 生理入力として受け付ける吸気 CO2 の上限 mmHg（PaCO2 のクリップ上限と同じ。これ以上は式として意味を持たない） */
+const MAX_INSPIRED_CO2_MMHG = PHYSIOLOGY.paco2MaxMmHg.value;
 
 function physiologyInputs(effects: DeviceEffects[]): PhysiologyInputs {
   const p = effects.map((e) => e.physiology).filter((x) => x !== undefined);
@@ -66,6 +68,8 @@ function physiologyInputs(effects: DeviceEffects[]): PhysiologyInputs {
   if (!(fio2 >= minFio2 && fio2 <= 1)) throw new Error(`FiO2 が範囲外: ${fio2}（${minFio2}〜1）`);
   const mac = i.anestheticMac ?? 0;
   if (!(mac >= 0 && mac <= MAX_ANESTHETIC_MAC)) throw new Error(`麻酔薬の MAC が範囲外: ${mac}（0〜${MAX_ANESTHETIC_MAC}）`);
+  const fico2 = i.inspiredCo2MmHg ?? 0;
+  if (!(fico2 >= 0 && fico2 <= MAX_INSPIRED_CO2_MMHG)) throw new Error(`吸気 CO2 が範囲外: ${fico2}（0〜${MAX_INSPIRED_CO2_MMHG}）`);
   return i as PhysiologyInputs;
 }
 

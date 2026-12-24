@@ -6,7 +6,7 @@
   "category": "anesthesia",
   "entry": "devices/anesthesia/engine/index.ts",
   "patientStateRange": "^0.2.0",
-  "reads": ["respiratory", "gasExchange.paco2MmHg", "circulation.mapMmHg"],
+  "reads": ["respiratory", "gasExchange.paco2MmHg", "gasExchange.vco2MlPerMin", "circulation.mapMmHg", "demographics.ageY"],
   "writes": ["respiratory.pawCmH2O", "respiratory.flowLps", "respiratory.volumeAboveFrcMl", "respiratory.autoPeepCmH2O", "gasExchange.fio2", "gasExchange.etco2MmHg", "gasExchange.anesthetic"],
   "exclusiveGroup": "airway",
   "internalStepMs": 1,
@@ -14,7 +14,10 @@
     { "code": "PAW_HIGH", "priority": "high", "source": "人工呼吸器エンジンの圧上限（設定 Pmax）。Atlan の警報条件は未確認" },
     { "code": "APNEA", "priority": "high", "source": "最後の呼吸開始から設定時間を超えたら。Atlan は発生遅延と中→高の格上げがあるが未実装（MR-027）" },
     { "code": "MV_LOW", "priority": "high", "source": "分時換気量下限。Atlan は開始後 45 秒の抑止があるが未実装（MR-027）" },
-    { "code": "FIO2_LOW", "priority": "high", "source": "吸入酸素濃度下限。既定 30%（『TEXT 麻酔・蘇生学 改訂4版』PDF p.220。Atlan の既定値は未確認、MR-029）" }
+    { "code": "FIO2_LOW", "priority": "high", "source": "吸入酸素濃度下限。既定 30%（『TEXT 麻酔・蘇生学 改訂4版』PDF p.220。Atlan の既定値は未確認、MR-029）" },
+    { "code": "PEEP_LOW", "priority": "medium", "source": "直近の呼吸の最高気道内圧が PEEP ＋ 2 cmH2O に届かない。実機の「PEEP/CPAP 低下」（中優先度、原因にリーク・回路外れ・新鮮ガス不足・バッグの閉塞）に合わせた（『Atlan A350 取扱説明書』PDF p.252）。差の 2 cmH2O は未確認（MR-034）" },
+    { "code": "FICO2_HIGH", "priority": "medium", "source": "吸気 CO2 上限 5 mmHg。実機の「inCO2 上昇」（中優先度）に対応する（『Atlan A350 取扱説明書』PDF p.247）。吸気に CO2 が残るのは CO2 の再呼吸（『臨床麻酔科学書』PDF p.166）。閾値は未確認（MR-034）" },
+    { "code": "O2_SUPPLY_LOW", "priority": "high", "source": "実機の「O2 配管供給低下」「O2 投与なし」（いずれも高優先度）に対応する。O2 が使えなくなるとガスミキサーが空気で代替する（『Atlan A350 取扱説明書』PDF p.251）。酸素ボンベ・緊急時の酸素供給は未実装" }
   ],
   "specStatus": "unverified_placeholder",
   "origin": "atlan-sim@d86fd3f（回路モデルの考え方。コードは CE-sim 向けに書き直し）",

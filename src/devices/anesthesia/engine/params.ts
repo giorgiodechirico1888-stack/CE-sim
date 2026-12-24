@@ -26,7 +26,12 @@ export const ANES = {
   macEffortFractionPerMac: p(0.4, '/MAC', 'unverified_placeholder', '1 MAC あたり自発吸気努力が下がる割合。揮発性麻酔薬は用量依存性に換気を抑制する（『TEXT 麻酔・蘇生学 改訂4版』PDF p.201）。係数は教育用の仮値（MR-031、要専門家確認）'),
   macRrFractionPerMac: p(0.15, '/MAC', 'unverified_placeholder', '1 MAC あたり自発呼吸回数が上がる割合（一回換気量の低下を一部だけ補い、分時換気量は下がる）。係数は教育用の仮値（MR-031、要専門家確認）'),
   macEffectCapMac: p(2, 'MAC', 'edu_model', '自発呼吸の抑制の頭打ち（循環への作用と同じ頭打ちに合わせる。教員判断 2026-12-24 §6-3）'),
+  // CO2 吸収剤と機器のトラブル（段階 6d）
+  absorberCapacityL: p(120, 'L', 'unverified_placeholder', 'CO2 吸収剤 1 缶が吸収できる CO2 の総量。実機の缶の量も吸収剤の銘柄も未確認で、出典は無い（MR-034、要専門家確認）。二酸化炭素産生量 200 mL/min なら、破過が始まる 96 L まで約 8 時間かかる。授業の時間内には枯れないので、枯渇の学習はトラブルの注入で行う'),
+  absorberBreakthroughFraction: p(0.2, '-', 'unverified_placeholder', '残りがこの割合を切ると CO2 が通り抜け始める（それまでは全量を吸収する）。実機の破過は段階的で、変色（『Atlan A350 取扱説明書』PDF p.132）が先に出るが、変色も発熱（同 p.58・p.183）も表していない。進み方の出典は無い（MR-034、要専門家確認）'),
   // アラーム
+  fico2HighMmHg: p(5, 'mmHg', 'unverified_placeholder', '吸気 CO2 の上限アラーム。実機にも「inCO2 上昇」（中優先度、原因にソーダライムの消耗・回路のリーク・新鮮ガス不足）がある（『Atlan A350 取扱説明書』PDF p.247）。循環式回路で吸気に CO2 が残るのは CO2 の再呼吸（『臨床麻酔科学書』PDF p.166）。何 mmHg で鳴らすかに出典は無い（MR-034、要専門家確認）'),
+  peepLowMarginCmH2O: p(2, 'cmH2O', 'unverified_placeholder', '直近の呼吸の最高気道内圧が PEEP ＋ この値に届かなければ「PEEP/CPAP 低下」とする。実機にも同名のアラーム（中優先度、原因にリーク・回路外れ・新鮮ガス不足・バッグの閉塞）がある（『Atlan A350 取扱説明書』PDF p.252）。絶対値ではなく PEEP からの差で見ないと、PEEP を上げた状態のリークを見逃す。差の値に出典は無い（MR-034、要専門家確認）'),
   fio2LowPct: p(30, '%', 'unverified_placeholder', '吸入酸素濃度の下限アラーム。麻酔器は警報付き酸素濃度計を備え、吸入酸素濃度が低いと警報する（『TEXT 麻酔・蘇生学 改訂4版』PDF p.220）。30% という数値自体に出典は無く、Atlan の工場出荷時の値も未確認（MR-029、教員の事後確認待ち）。新鮮ガス O2 を 21〜29% にするときは、この下限も下げないと鳴り続ける'),
   maxInspPauseS: p(2, 's', 'unverified_placeholder', '吸気ポーズの上限。人工呼吸器エンジンの EIP の検証済み範囲（VS DEF.EIP 0〜2 s）に合わせる'),
   mvLowWarmupS: p(15, 's', 'edu_model', 'モード変更直後は分時換気量のアラームを出さない（人工呼吸器 VENT.alarmWarmupS と同じ）'),

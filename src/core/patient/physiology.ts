@@ -20,6 +20,8 @@ export interface PhysiologyInputs {
   apneaDurationS?: number;
   /** 揮発性麻酔薬の MAC（呼気終末濃度 ÷ 年齢を考えた MAC）。血圧を下げ、低血圧→頻脈の反射を鈍らせる。無いときは 0 */
   anestheticMac?: number;
+  /** 吸気に残る CO2 の分圧 mmHg（再呼吸。麻酔器の CO2 吸収剤が枯れると 0 より大きくなる）。無いときは 0 */
+  inspiredCo2MmHg?: number;
 }
 
 const clamp = (x: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, x));
@@ -58,8 +60,12 @@ export function shuntFraction(r: PatientState['respiratory'], peepCmH2O: number)
 export function targets(patient: PatientState, inp: PhysiologyInputs) {
   const g = patient.gasExchange;
   const va = Math.max(M.minVentilationLpm.value, inp.alveolarVentilationLpm);
-  const vco2 = g.vco2MlPerMin ?? 200;
-  const paco2 = clamp((M.alveolarVentilationConst.value * vco2) / va, M.paco2MinMmHg.value, M.paco2MaxMmHg.value);
+  const vco2 = g.vco2MlPerMin ?? M.defaultVco2MlPerMin.value;
+  // 教員判断 2026-12-24 §6-2: 再呼吸は加算形。吸い込んだ CO2 のぶんだけ肺胞気の CO2 が底上げされる
+  // （向きの根拠は『臨床麻酔科学書』PDF p.166。上限クリップの内側に置くので、PaCO2 は 150 mmHg を超えない）
+  const paco2 = clamp(
+    Math.max(0, inp.inspiredCo2MmHg ?? 0) + (M.alveolarVentilationConst.value * vco2) / va,
+    M.paco2MinMmHg.value, M.paco2MaxMmHg.value);
   // 肺胞気式は現在の PaCO2 を使う（vent-sim と同じ）
   // MR-009（教員判断 2026-12-07）: 無呼吸中は FRC の O2 が VO2 で消費され、PAO2 が VO2·713/FRC [mmHg/s] で下がる
   const apneaDropMmHg = inp.apnea ? (inp.apneaDurationS ?? 0) * apneaPao2FallMmHgPerS() : 0;
