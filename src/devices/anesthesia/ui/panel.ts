@@ -1,0 +1,296 @@
+import { PATIENT_PRESETS } from '../../../core/patient/presets';
+import type { PatientState } from '../../../core/patient/types';
+import { dial } from '../../../portal/dial';
+import type { Session } from '../../../portal/session';
+import { ackButton, alarmClass, alarmKey, alarmList as makeAlarmList, drawAlarms, el, fmt, fmtNear, update, waveCanvas } from '../../../portal/widgets';
+import { minuteStats } from '../../ventilator/engine';
+import {
+  ANES_RANGES, bagPressureCmH2O, manualPinspCmH2O,
+  type AnesthesiaMode, type AnesthesiaSettings, type AnesthesiaState, type BagStrength,
+} from '../engine';
+
+/**
+ * 麻酔器の画面（[設計案 04](../../../../docs/04-anesthesia-design.md) 段階 6b）。
+ * 人工呼吸器パネルと同じ作り（タイルを選ぶ → ダイヤルで変える → 確定）。計算はエンジンで、ここは操作と描画だけ（不変条件 5）。
+ * 用語は『臨床工学講座』と『TEXT 麻酔・蘇生学』に合わせる。
+ */
+type NumKey = keyof typeof ANES_RANGES;
+interface Field { key: NumKey; label: string; step: number; show?: (m: AnesthesiaMode) => boolean }
+
+const isMachine = (m: AnesthesiaMode) => m === 'VC_CMV' || m === 'PC_CMV';
+const FIELDS: Field[] = [
+  { key: 'vtMl', label: '一回換気量 VT [mL]', step: 10, show: (m) => m === 'VC_CMV' },
+  { key: 'pinspCmH2O', label: '吸気圧 Pinsp [cmH2O]（大気圧基準）', step: 1, show: (m) => m === 'PC_CMV' },
+  { key: 'rrPerMin', label: '換気回数 f [/min]', step: 1, show: (m) => m !== 'SPON' },
+  { key: 'ieRatio', label: 'I:E 比（I/E）', step: 0.05, show: (m) => m !== 'SPON' },
+  { key: 'inspPausePct', label: '吸気ポーズ [%]', step: 5, show: isMachine },
+  { key: 'peepCmH2O', label: 'PEEP [cmH2O]', step: 1, show: isMachine },
+  { key: 'pmaxCmH2O', label: '気道内圧上限 Pmax [cmH2O]', step: 1 },
+  // SPON では押す圧が無く APL は効かないので出さない（絞ると回路内圧が上がる挙動は 6d）
+  { key: 'aplCmH2O', label: 'APL 弁 [cmH2O]', step: 5, show: (m) => m === 'MAN' },
+  { key: 'freshGasFlowLpm', label: '新鮮ガス流量 [L/min]', step: 0.5 },
+  { key: 'freshGasO2Pct', label: '新鮮ガス酸素濃度 [%]', step: 5 },
+];
+const ALARM_FIELDS: Field[] = [
+  { key: 'mvLoLpm', label: '分時換気量下限 [L/min]', step: 0.5 },
+  { key: 'apneaS', label: '無呼吸時間 [s]', step: 1 },
+  { key: 'fio2LoPct', label: '吸入酸素濃度下限 [%]', step: 1 },
+];
+const MODES: [AnesthesiaMode, string][] = [
+  ['VC_CMV', 'VC-CMV'], ['PC_CMV', 'PC-CMV'], ['MAN', 'MAN（用手）'], ['SPON', 'SPON（自発）'],
+];
+const BAGS: [BagStrength, string][] = [['weak', '弱'], ['mid', '中'], ['strong', '強']];
+const BAG_BADGE = `${BAGS.map(([k]) => bagPressureCmH2O(k)).join('/')} cmH2O 要確認`;
+const PRESET_LABELS: Record<string, string> = {
+  'adult-normal': '成人・正常肺', 'adult-ards-moderate': '成人・中等症 ARDS', 'adult-copd': '成人・COPD', 'adult-asthma': '成人・喘息',
+};
+const NUMERIC_CODES: Record<string, string[]> = {
+  '最高気道内圧 PIP': ['PAW_HIGH'], '分時換気量 MV': ['MV_LOW', 'APNEA'], '吸入酸素濃度 FiO2': ['FIO2_LOW'],
+};
+const shortLabel = (label: string) => label.replace(/ ?\[.*$/, '').replace(/（.*$/, '');
+const unitOf = (label: string) => /\[(.*?)\]/.exec(label)?.[1] ?? '';
+// shortcut: 患者の条件の操作は人工呼吸器パネルと同じ作り。気道の機器は同時に 1 台なので、両方が出ることはない
+interface Spont { spontaneousEffortCmH2O: number; spontaneousRrPerMin: number }
+const SPONT_RANGE = { effort: { min: 0, max: 15 }, rate: { min: 0, max: 35 } };
+const withSpont = (p: PatientState, s: Spont): PatientState => ({ ...p, respiratory: { ...p.respiratory, ...s } });
+
+export function mountAnesthesiaPanel(root: HTMLElement, session: Session, patientRoot: HTMLElement): void {
+  const st = () => session.slot('anesthesia').state as AnesthesiaState;
+  const set = () => session.slot('anesthesia').settings as AnesthesiaSettings;
+  let draft = { ...set() };
+  let selected: NumKey | null = null;
+  let spont: Spont = { spontaneousEffortCmH2O: 0, spontaneousRrPerMin: 0 };
+
+  // ---- 設定（タイル・ダイヤル・確定）----
+  const errorBox = el('ul', { className: 'error', id: 'anes-errors' });
+  const tiles = new Map<NumKey, HTMLButtonElement>();
+  for (const f of FIELDS) {
+    const t = el('button', { type: 'button', className: 'vent-tile' }, el('span', { textContent: shortLabel(f.label) }), el('strong'), el('span', { textContent: unitOf(f.label) }));
+    t.id = `anes-tile-${f.key}`;
+    t.addEventListener('click', () => { selected = f.key; drawDraft(); knob.knob.focus({ preventScroll: true }); });
+    tiles.set(f.key, t);
+  }
+  const shown = (f: Field) => !f.show || f.show(draft.mode);
+  const apply = () => {
+    const before = set();
+    try {
+      session.changeSettings<AnesthesiaSettings>('anesthesia', (s) => ({ ...s, ...draft, o2Flush: s.o2Flush }));
+      if (before.mode !== draft.mode) session.note(`換気モード ${modeLabel(before.mode)} → ${modeLabel(draft.mode)}`);
+      if (before.bagStrength !== draft.bagStrength) session.note(`バッグを押す強さ ${bagLabel(before.bagStrength)} → ${bagLabel(draft.bagStrength)}`);
+      for (const f of [...FIELDS, ...ALARM_FIELDS]) if (draft[f.key] !== before[f.key]) session.note(`${shortLabel(f.label)} ${before[f.key]} → ${draft[f.key]} ${unitOf(f.label)}`);
+      errorBox.replaceChildren();
+      errorBox.removeAttribute('role');
+      resetDraft();
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      errorBox.setAttribute('role', 'alert');
+      const labelOf = (m: string) => m.replace(/^(\w+):/, (all, k: string) => {
+        const f = [...FIELDS, ...ALARM_FIELDS].find((x) => x.key === k);
+        return f ? `${f.label}:` : all;
+      });
+      errorBox.replaceChildren(...msg.replace(/^[^:]*:\s*/, '').split(/;\s*/).map((m) => el('li', { textContent: labelOf(m) })));
+    }
+  };
+  const resetDraft = () => { draft = { ...set() }; selected = null; drawDraft(); };
+  const modeLabel = (m: AnesthesiaMode) => MODES.find(([k]) => k === m)?.[1] ?? m;
+  const bagLabel = (b: BagStrength) => BAGS.find(([k]) => k === b)?.[1] ?? b;
+
+  const knob = dial({
+    onTurn: (v) => { if (selected) { draft = { ...draft, [selected]: v }; drawDraft(); } },
+    onPress: () => { if (!confirmBtn.disabled) apply(); },
+    onCancel: () => { resetDraft(); },
+  });
+  const turnBtn = (text: string, label: string, steps: number) => {
+    const b = el('button', { type: 'button', textContent: text });
+    b.setAttribute('aria-label', label);
+    b.addEventListener('click', () => { knob.turn(steps); });
+    return b;
+  };
+  const minus = turnBtn('−', '1 目盛り下げる', -1), plus = turnBtn('＋', '1 目盛り上げる', 1);
+  const read = el('div', { className: 'dial-read' });
+  const confirmBtn = el('button', { type: 'button', className: 'key-confirm', textContent: '確定' });
+  const cancelBtn = el('button', { type: 'button', textContent: '取り消す' });
+  confirmBtn.addEventListener('click', apply);
+  cancelBtn.addEventListener('click', () => { errorBox.replaceChildren(); errorBox.removeAttribute('role'); resetDraft(); });
+
+  const modeBtns = MODES.map(([m, text]) => {
+    const b = el('button', { type: 'button', textContent: text, id: `anes-mode-${m}` });
+    b.addEventListener('click', () => { draft = { ...draft, mode: m }; drawDraft(); });
+    return [m, b, text] as const;
+  });
+  const bagBtns = BAGS.map(([k, text]) => {
+    const b = el('button', { type: 'button', textContent: text, id: `anes-bag-${k}` });
+    b.setAttribute('aria-label', `バッグを押す強さ ${text}`);
+    b.addEventListener('click', () => { draft = { ...draft, bagStrength: k }; drawDraft(); });
+    return [k, b] as const;
+  });
+  const spontNote = el('p', { className: 'note', id: 'anes-spon-note', textContent: '麻酔器にバックアップ換気はありません。自発呼吸が止まってもアラームが鳴るだけで、換気は術者が行います。' });
+  const bagRow = el('div', { className: 'vent-modes', id: 'anes-bag' }, el('span', { textContent: '呼吸バッグを押す強さ' }), ...bagBtns.map(([, b]) => b), el('small', { className: 'spec-todo', textContent: BAG_BADGE }));
+
+  // 酸素フラッシュは押している間だけ。確定の操作は要らない（実機の押しボタンと同じ）
+  const flushBtn = el('button', { type: 'button', id: 'anes-flush', textContent: '急速酸素供給（押している間）' });
+  flushBtn.setAttribute('aria-pressed', 'false');
+  const setFlush = (on: boolean) => {
+    if (set().o2Flush === on) return;
+    // changeSettings を通すと学習ログに device.setting.change として残る（採点で参照できる）
+    session.changeSettings<AnesthesiaSettings>('anesthesia', (s) => ({ ...s, o2Flush: on }));
+    if (on) session.note('急速酸素供給（O2 フラッシュ）を押しました');
+    flushBtn.setAttribute('aria-pressed', String(on));
+  };
+  for (const ev of ['pointerdown', 'keydown'] as const) flushBtn.addEventListener(ev, (e) => { if (e instanceof KeyboardEvent && e.key !== ' ' && e.key !== 'Enter') return; setFlush(true); });
+  for (const ev of ['pointerup', 'pointerleave', 'keyup', 'blur'] as const) flushBtn.addEventListener(ev, () => { setFlush(false); });
+
+  const drawDraft = () => {
+    const now = set();
+    const changed = [...FIELDS, ...ALARM_FIELDS].filter((f) => draft[f.key] !== now[f.key]).map((f) => f.key);
+    if (selected && !FIELDS.some((f) => f.key === selected && shown(f))) selected = null;
+    for (const f of FIELDS) {
+      const t = tiles.get(f.key);
+      if (!t) continue;
+      t.hidden = !shown(f);
+      const isDraft = changed.includes(f.key), v = String(draft[f.key]);
+      const num = t.querySelector('strong');
+      if (num) num.textContent = isDraft ? `${String(now[f.key])}→${v}` : v;
+      const unit = t.querySelector('span:last-child');
+      if (unit) unit.textContent = isDraft ? '未確定' : unitOf(f.label);
+      t.classList.toggle('pending', isDraft);
+      t.setAttribute('aria-pressed', String(selected === f.key));
+      t.setAttribute('aria-label', `調整 ${shortLabel(f.label)} ${v} ${unitOf(f.label)}${isDraft ? '（未確定）' : ''}`);
+    }
+    const modeChanged = draft.mode !== now.mode;
+    for (const [m, b, text] of modeBtns) {
+      const isDraft = modeChanged && m === draft.mode;
+      b.setAttribute('aria-pressed', String(m === now.mode));
+      b.classList.toggle('pending', isDraft);
+      b.textContent = isDraft ? `${text}（未確定）` : text;
+    }
+    const bagChanged = draft.bagStrength !== now.bagStrength;
+    for (const [k, b] of bagBtns) {
+      b.setAttribute('aria-pressed', String(k === now.bagStrength));
+      b.classList.toggle('pending', bagChanged && k === draft.bagStrength);
+    }
+    bagRow.hidden = draft.mode !== 'MAN';
+    spontNote.hidden = draft.mode !== 'SPON';
+    const pending = modeChanged || bagChanged || changed.length > 0;
+    confirmBtn.disabled = cancelBtn.disabled = !pending;
+    const f = FIELDS.find((x) => x.key === selected);
+    minus.disabled = plus.disabled = !f;
+    if (!f) {
+      knob.show(null);
+      read.replaceChildren(el('span', { textContent: pending ? '未確定の変更があります。「確定」で反映します' : '変えたい設定を画面から選んでください' }));
+      return;
+    }
+    const [min, max, source] = ANES_RANGES[f.key], value = draft[f.key] as number, was = now[f.key];
+    knob.show({ label: f.label, unit: unitOf(f.label), value, min, max, step: f.step });
+    read.replaceChildren(el('span', { textContent: shortLabel(f.label) }), el('strong', { textContent: value === was ? String(was) : `${String(was)} → ${value}` }),
+      el('small', { textContent: `${unitOf(f.label)}（${min}〜${max} 要確認）`, title: source }),
+      ...(value === was ? [] : [el('small', { textContent: '「確定」で反映します' })]));
+  };
+
+  // ---- 表示 ----
+  const waves = waveCanvas('anes-waves', '気道内圧・流量・換気量の波形（直近 10 秒）', [
+    { label: 'Paw [cmH2O]', min: -5, max: 50, color: '#fbbf24' },
+    { label: 'Flow [L/min]', min: -90, max: 90, color: '#38bdf8' },
+    { label: 'Volume [mL]', min: 0, max: 900, color: '#34d399' },
+  ]);
+  const numerics = el('dl', { className: 'vent-numerics', id: 'anes-numerics' });
+  const alarmList = makeAlarmList('anes-alarms');
+
+  const allFields = (fields: Field[]) => fields.map((f) => {
+    const [min, max, source] = ANES_RANGES[f.key];
+    const input = el('input', { type: 'number', id: `anes-${f.key}`, step: String(f.step), min: String(min), max: String(max), title: `範囲 ${min}〜${max}（${source}）`, value: String(draft[f.key]) });
+    input.setAttribute('aria-label', f.label);
+    input.addEventListener('change', () => { draft = { ...draft, [f.key]: input.valueAsNumber }; drawDraft(); });
+    inputs.set(f.key, input);
+    return el('label', { className: 'vent-field' }, el('span', {}, f.label, el('small', { className: 'spec-todo', textContent: `${min}–${max} 要確認` })), input);
+  });
+  const inputs = new Map<NumKey, HTMLInputElement>();
+  const form = el('details', { id: 'anes-all' }, el('summary', { textContent: 'すべての設定とアラーム設定' }),
+    el('div', { className: 'vent-form' },
+      el('fieldset', {}, el('legend', { textContent: '換気・新鮮ガス' }), ...allFields(FIELDS)),
+      el('fieldset', {}, el('legend', { textContent: 'アラーム設定' }), ...allFields(ALARM_FIELDS))),
+    el('button', { type: 'button', textContent: '設定を適用' , onclick: apply }));
+
+  root.append(
+    el('div', { className: 'device-head' }, el('h2', { textContent: '麻酔器' }), ackButton(session, 'anesthesia', '麻酔器のアラームを確認')),
+    el('div', { className: 'vent-body' },
+      el('div', { className: 'screen vent-screen' },
+        alarmList,
+        el('div', { className: 'vent-modes' }, el('span', { textContent: 'モード' }), ...modeBtns.map(([, b]) => b)),
+        bagRow, spontNote,
+        el('div', { className: 'wave-box' }, waves.canvas), numerics,
+        el('div', { className: 'vent-tiles' }, ...tiles.values())),
+      el('div', { className: 'vent-keys dial-group' }, read, el('div', { className: 'dial-row' }, minus, knob.knob, plus), confirmBtn, cancelBtn),
+      el('div', { className: 'vent-keys hard-keys' }, flushBtn)),
+    errorBox, form,
+    el('details', {}, el('summary', { textContent: '麻酔器の表示についての注意' }),
+      el('p', { className: 'note', textContent: '教育用モデルの計算値です。回路は 1 つの混合槽とみなした近似で、設定範囲・回路容積・バッグを押す強さ・酸素フラッシュの流量・O2 センサーの応答の速さは、いずれも専門家の確認待ちです（docs/medical-review.md MR-025・MR-028〜MR-030）。気化器と麻酔薬、吸収剤の枯渇、機器のトラブル、始業点検はまだありません。急速酸素供給を押しても、このモデルでは気道内圧は上がりません（実機は用手換気で APL 弁を絞っていると回路が加圧されます）。自発呼吸では APL 弁の効果を表しません。' })),
+  );
+
+  // ---- 患者の条件（気道の機器は同時に 1 台なので、人工呼吸器パネルとは同時に出ない）----
+  const presetSel = el('select', { id: 'anes-preset' }, ...Object.keys(PATIENT_PRESETS).map((k) => el('option', { value: k, textContent: PRESET_LABELS[k] ?? k })));
+  presetSel.addEventListener('change', () => { session.restart(presetSel.value, { change: (p) => withSpont(p, spont) }); });
+  const spontRow = (id: string, label: string, r: { min: number; max: number }, key: keyof Spont) => {
+    const input = el('input', { type: 'number', id, min: String(r.min), max: String(r.max), step: '1', value: '0' });
+    input.setAttribute('aria-label', label);
+    input.addEventListener('change', () => {
+      const v = Number.isFinite(input.valueAsNumber) ? Math.min(r.max, Math.max(r.min, input.valueAsNumber)) : spont[key];
+      input.value = String(v);
+      spont = { ...spont, [key]: v };
+      session.sim = { ...session.sim, patient: withSpont(session.sim.patient, spont) };
+    });
+    return { input, row: el('label', { className: 'vent-field' }, el('span', {}, label, el('small', { className: 'spec-todo', textContent: `${r.min}–${r.max} 要確認` })), input) };
+  };
+  const effort = spontRow('anes-effort', '自発呼吸の吸気努力 [cmH2O]（0 で自発なし）', SPONT_RANGE.effort, 'spontaneousEffortCmH2O');
+  const rate = spontRow('anes-spontRate', '自発呼吸の回数 [/min]', SPONT_RANGE.rate, 'spontaneousRrPerMin');
+  patientRoot.append(el('h3', { textContent: '患者の条件' }), el('label', { className: 'vent-field' }, el('span', { textContent: '患者' }), presetSel), effort.row, rate.row);
+
+  session.explain.set('anesthesia', (code) => {
+    const s = st(), cur = set(), ms = minuteStats(s.vent);
+    switch (code) {
+      case 'PAW_HIGH': return `直近の呼吸で気道内圧が上限 ${cur.pmaxCmH2O} cmH2O に達し、吸気を打ち切りました`;
+      case 'APNEA': return `最後の呼吸から ${cur.apneaS} 秒以上たちました`;
+      case 'MV_LOW': return `分時換気量 ${fmtNear(ms.MV, cur.mvLoLpm, 1)} L/min（下限 ${cur.mvLoLpm}）`;
+      case 'FIO2_LOW': return `O2 センサーの表示 ${fmtNear(s.sensorFo2 * 100, cur.fio2LoPct)} %（下限 ${cur.fio2LoPct}）。新鮮ガスの流量と酸素濃度を確かめてください`;
+      default: return '';
+    }
+  });
+
+  const drawNumbers = () => {
+    const s = st(), cur = set(), ms = minuteStats(s.vent), g = session.sim.patient.gasExchange;
+    const items: [string, string][] = [
+      ['最高気道内圧 PIP', `${fmt(s.vent.last?.PIP)} cmH2O`],
+      ['呼気一回換気量 VTe', `${fmt(s.vent.last?.VTe)} mL`],
+      ['分時換気量 MV', `${fmt(ms.MV, 1)} L/min`],
+      ['呼吸回数 f', `${fmt(ms.f)} /min`],
+      ['吸入酸素濃度 FiO2', `${fmt(s.sensorFo2 * 100)} %`],
+      ['EtCO2', `${fmt(g.etco2MmHg)} mmHg`],
+      ['用手の吸気圧', cur.mode === 'MAN' ? `${manualPinspCmH2O(cur)} cmH2O` : '–'],
+    ];
+    update(numerics, items.join() + alarmKey(session, 'anesthesia'), () => items.map(([k, v]) =>
+      el('div', { className: alarmClass(session, 'anesthesia', NUMERIC_CODES[k] ?? []) }, el('dt', { textContent: k }), el('dd', { textContent: v }))));
+    drawAlarms(alarmList, session, 'anesthesia');
+  };
+
+  session.panels.push({
+    onRestart: () => {
+      waves.clear();
+      const r = session.sim.patient.respiratory;
+      spont = { spontaneousEffortCmH2O: r.spontaneousEffortCmH2O ?? 0, spontaneousRrPerMin: r.spontaneousRrPerMin ?? 0 };
+      effort.input.value = String(spont.spontaneousEffortCmH2O);
+      rate.input.value = String(spont.spontaneousRrPerMin);
+      presetSel.value = session.presetId;
+      errorBox.replaceChildren();
+      errorBox.removeAttribute('role');
+      resetDraft();
+      for (const [k, input] of inputs) input.value = String(draft[k]);
+    },
+    onTick: () => { const s = st().vent; waves.push(s.Paw, s.Qm * 60, s.volTrace); },
+    onFrame: () => { waves.draw(); drawNumbers(); },
+  });
+  resetDraft();
+  // 「すべての設定」の入力欄を下書きに合わせる
+  for (const [k, input] of inputs) input.value = String(draft[k]);
+  // O2 フラッシュは押している間だけなので、既定（押していない）に戻しておく
+  setFlush(false);
+}

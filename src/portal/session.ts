@@ -93,8 +93,9 @@ export class Session {
     for (const p of this.panels) p.onRestart();
   }
 
-  start(): void {
-    let lastFrame: number | null = null, carryMs = 0;
+  /** 時間の進行を始める。返り値を呼ぶと止まる（気道の機器を入れ替えて Session を作り直すときに使う） */
+  start(): () => void {
+    let lastFrame: number | null = null, carryMs = 0, alive = true;
     const frame = (now: number) => {
       carryMs += lastFrame === null ? 0 : Math.min(MAX_FRAME_MS, now - lastFrame);
       lastFrame = now;
@@ -114,8 +115,9 @@ export class Session {
         for (const p of this.panels) p.onTick();
       }
       for (const p of this.panels) p.onFrame();
-      requestAnimationFrame(frame);
+      if (alive) requestAnimationFrame(frame);
     };
     requestAnimationFrame(frame);
+    return () => { alive = false; };
   }
 }
