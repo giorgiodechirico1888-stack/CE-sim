@@ -6,7 +6,7 @@
   "category": "monitoring",
   "entry": "devices/monitor/engine/index.ts",
   "ui": "devices/monitor/ui/panel.ts",
-  "patientStateRange": "^0.1.0",
+  "patientStateRange": "^0.2.0",
   "reads": ["cardiacElectrical", "circulation", "gasExchange.spo2Pct", "gasExchange.etco2MmHg", "respiratory.flowLps", "respiratory.obstructiveAirway"],
   "writes": [],
   "alarms": [

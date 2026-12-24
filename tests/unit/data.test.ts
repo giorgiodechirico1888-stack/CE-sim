@@ -21,6 +21,15 @@ describe('validateRegistries の検出力', () => {
     expect(validateRegistries(r).join()).toMatch(/monitor.*manifest/);
   });
 
+  it('manifest の patientStateRange がスキーマの版に合わないと検出する', () => {
+    const r = base();
+    r.manifests['src/devices/ventilator/manifest.json'] = {
+      ...(r.manifests['src/devices/ventilator/manifest.json'] as object),
+      patientStateRange: '^0.1.0',
+    };
+    expect(validateRegistries(r).join()).toMatch(/patientStateRange/);
+  });
+
   it('シナリオが同じ排他グループの機器を 2 台要求したら検出する', () => {
     const r = base();
     r.manifests['src/devices/monitor/manifest.json'] = {

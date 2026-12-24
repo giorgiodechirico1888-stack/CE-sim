@@ -17,6 +17,7 @@ export const checkLearningEvent = ajv.compile(learningEventSchema);
 export interface DeviceManifest {
   id: string;
   status: string;
+  patientStateRange?: string;
   reads: string[];
   writes: string[];
   exclusiveGroup?: string;
@@ -29,6 +30,21 @@ export interface Scenario {
   initialDeviceSettings?: Record<string, unknown>;
   timeline: TimelineEvent[];
   checklist: ChecklistItem[];
+}
+
+/** スキーマが正本とする PatientState の版 */
+const PATIENT_STATE_VERSION = String(patientStateSchema.properties.schemaVersion.const);
+
+/** manifest の patientStateRange（^x.y.z のみ）が PatientState の版を満たすか。semver を足さないための最小実装 */
+function satisfiesPatientState(range: string): boolean {
+  const m = /^\^(\d+)\.(\d+)\.(\d+)$/.exec(range);
+  if (!m) return false;
+  const [major, minor, patch] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const [vMajor = 0, vMinor = 0, vPatch = 0] = PATIENT_STATE_VERSION.split('.').map(Number);
+  if (vMajor !== major) return false;
+  // 0.x は ^ がマイナーまで固定する（^0.1.0 は 0.2.0 を含まない）
+  if (major === 0) return vMinor === minor && vPatch >= patch;
+  return vMinor > minor || (vMinor === minor && vPatch >= patch);
 }
 
 const fmt = (errs: ErrorObject[] | null | undefined) =>
@@ -59,6 +75,10 @@ export function validateRegistries(input: {
     }
     const manifest = m;
     if (manifest.id !== d.id) errors.push(`device ${d.id}: manifest の id が ${manifest.id}`);
+    const range = manifest.patientStateRange;
+    if (range && !satisfiesPatientState(range)) {
+      errors.push(`device ${d.id}: patientStateRange ${range} が PatientState ${PATIENT_STATE_VERSION} に合わない`);
+    }
     if (d.enabled) enabled.set(d.id, manifest);
   }
 

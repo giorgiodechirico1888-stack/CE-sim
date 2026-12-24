@@ -67,7 +67,7 @@ CE-sim/
 
 | 領域 | 書き手 | 読み手 |
 |---|---|---|
-| `respiratory.*`（Paw, V, flow） | ventilator / anesthesia（**同時に 1 台のみ**: `airwaySource` で排他） | monitor, physiology |
+| `respiratory.*`（Paw, V, flow） | ventilator / anesthesia（**同時に 1 台のみ**: manifest の `exclusiveGroup: airway`。`prepare` とレジストリ検証が拒否する） | monitor, physiology |
 | `gasExchange.*`, `circulation.*` | `core/patient` physiology のみ | 全員 |
 | `cardiacElectrical.*`（調律・ペーシング） | physiology、pacemaker（ペーシング時） | monitor, ecg |
 | `interventions.*`（薬剤・輸液） | infusion pump 等 | physiology |

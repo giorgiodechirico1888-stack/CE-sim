@@ -9,7 +9,7 @@ import type { PatientState } from './types';
  */
 export interface PhysiologyInputs {
   alveolarVentilationLpm: number;
-  fio2: number; // 0.21–1.0
+  fio2: number; // PHYSIOLOGY.minFio2（0.10）〜1.0。麻酔器の低流量では室内気より薄くなる（MR-024）
   peepCmH2O: number;
   meanAirwayPressureCmH2O: number;
   autoPeepCmH2O: number;

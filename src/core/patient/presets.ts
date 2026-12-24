@@ -6,7 +6,7 @@ import type { PatientState } from './types';
  * 抵抗は vent-sim の吸気側 Ri を代表値に採用（呼気側 Re は人工呼吸器移植時に extensions で扱う）。
  */
 const adultBase = (): PatientState => ({
-  schemaVersion: '0.1.0',
+  schemaVersion: '0.2.0',
   tMs: 0,
   // vent-sim PDEF: sex M, height 163 cm。体重は vent-sim の前提 60 kg
   demographics: { patientType: 'adult', sex: 'M', ageY: 60, heightCm: 163, weightKg: 60 },

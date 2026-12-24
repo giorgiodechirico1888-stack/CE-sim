@@ -1,0 +1,22 @@
+{
+  "id": "anesthesia",
+  "name": "麻酔器",
+  "version": "0.1.0",
+  "status": "experimental",
+  "category": "anesthesia",
+  "entry": "devices/anesthesia/engine/index.ts",
+  "patientStateRange": "^0.2.0",
+  "reads": ["respiratory", "gasExchange.paco2MmHg", "circulation.mapMmHg"],
+  "writes": ["respiratory.pawCmH2O", "respiratory.flowLps", "respiratory.volumeAboveFrcMl", "respiratory.autoPeepCmH2O", "gasExchange.fio2", "gasExchange.etco2MmHg"],
+  "exclusiveGroup": "airway",
+  "internalStepMs": 1,
+  "alarms": [
+    { "code": "PAW_HIGH", "priority": "high", "source": "人工呼吸器エンジンの圧上限（設定 Pmax）。Atlan の警報条件は未確認" },
+    { "code": "APNEA", "priority": "high", "source": "最後の呼吸開始から設定時間を超えたら。Atlan は発生遅延と中→高の格上げがあるが未実装（MR-027）" },
+    { "code": "MV_LOW", "priority": "high", "source": "分時換気量下限。Atlan は開始後 45 秒の抑止があるが未実装（MR-027）" },
+    { "code": "FIO2_LOW", "priority": "high", "source": "吸入酸素濃度下限。既定 30%（『TEXT 麻酔・蘇生学 改訂4版』PDF p.220。Atlan の既定値は未確認、MR-029）" }
+  ],
+  "specStatus": "unverified_placeholder",
+  "origin": "atlan-sim@d86fd3f（回路モデルの考え方。コードは CE-sim 向けに書き直し）",
+  "disclaimer": "教育用モデル。実機の挙動・数値を保証しない。"
+}

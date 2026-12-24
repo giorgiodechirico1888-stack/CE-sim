@@ -3,7 +3,7 @@
  * shortcut: TrackedValue（値＋出所＋仕様区分）は使わず数値のみ。仕様区分は params.ts 側で管理。UI でバッジを値ごとに出す段階で導入する。
  */
 export interface PatientState {
-  schemaVersion: '0.1.0';
+  schemaVersion: '0.2.0';
   tMs: number;
   demographics: {
     patientType: 'adult' | 'child' | 'neonate';
