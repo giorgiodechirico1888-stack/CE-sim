@@ -633,6 +633,34 @@ test('麻酔器: CO2 吸収剤を使い切ると再呼吸のアラームが出�
   await expect(alarms).not.toContainText('PEEP/CPAP 低下');
 });
 
+test('麻酔器: 余剰ガス排除が詰まると回路に圧が溜まり、リークで換気量が落ちる', async ({ page }) => {
+  // 模擬時間で 4 分ぶん進める
+  test.setTimeout(120_000);
+  await page.clock.install();
+  await page.goto('/');
+  await page.getByLabel('気道の機器（同時に 1 台）').selectOption('anesthesia');
+  const nums = page.locator('#anes-numerics'), value = (label: string) => nums.locator(`dt:text-is("${label}") + dd`);
+  const alarms = page.locator('#anes-alarms');
+  await advance(page, 60_000);
+  await expect(value('回路に溜まった圧（教育用）')).toHaveText('0.0 cmH2O');
+  const vte = await value('呼気一回換気量 VTe').textContent();
+
+  await page.getByText('トラブルを起こす（教員用）').click();
+  await page.getByRole('button', { name: '余剰ガス排除を詰まらせる' }).click();
+  await advance(page, 60_000);
+  await expect(alarms).toContainText('気道内圧持続的上昇');
+  await expect(value('回路に溜まった圧（教育用）')).not.toHaveText('0.0 cmH2O');
+  await page.getByRole('button', { name: '余剰ガス排除の詰まりを直す' }).click();
+  await advance(page, 60_000);
+  await expect(alarms).not.toContainText('気道内圧持続的上昇');
+  await expect(value('回路に溜まった圧（教育用）')).toHaveText('0.0 cmH2O');
+
+  await page.getByRole('button', { name: '回路にリークを作る' }).click();
+  await advance(page, 60_000);
+  await expect(value('呼気一回換気量 VTe')).not.toHaveText(vte ?? '');
+  await expect(alarms).toContainText('分時換気量下限');
+});
+
 test('麻酔器: シナリオの実行中は気道の機器を変えられない', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'シナリオを開始' }).click();

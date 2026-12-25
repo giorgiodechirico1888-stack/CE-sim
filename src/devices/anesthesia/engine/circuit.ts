@@ -28,8 +28,9 @@ import { ANES as K } from './params';
  * これを入れないと、二酸化炭素産生量を固定している（教員判断 2026-12-24 §6-14）ぶん、閉鎖回路で CO2 が
  * 際限なく溜まる絵になる（MR-034）。
  *
- * 扱わないもの（後続の段階）: 揮発性麻酔薬の個別追跡は vaporizer.ts、
- * 窒素の個別追跡、回路のリークと余剰ガス排除の閉塞（圧の模型が要る）。
+ * 扱わないもの（後続の段階）: 揮発性麻酔薬の個別追跡は vaporizer.ts、窒素の個別追跡。
+ * 回路のリークと余剰ガス排除の閉塞（段階 6d-2）は圧と換気量にだけ効かせ、このガス収支には入れていない
+ * （リークから外気が混じって回路の酸素濃度が動くことは表さない）。
  */
 export interface CircuitState {
   /** 回路（混合槽）の酸素濃度 0〜1 */
@@ -42,6 +43,8 @@ export interface CircuitState {
   fco2Inspired: number;
   /** CO2 吸収剤がこれまでに吸収した CO2 の量 L（容量を超えると通り抜け始める） */
   absorberUsedL: number;
+  /** リザーバが空で回路に入ってきている室内気 L/min（新鮮ガスが酸素消費量に足りないとき 0 より大きくなる） */
+  entrainedLpm: number;
 }
 
 export interface CircuitInputs {
@@ -90,6 +93,7 @@ export const initCircuit = (freshGasO2Fraction: number): CircuitState => ({
   fco2: 0,
   fco2Inspired: 0,
   absorberUsedL: 0,
+  entrainedLpm: 0,
 });
 
 /** dtS 秒だけ進めた新しい回路の状態を返す（入力は変更しない） */
@@ -98,7 +102,9 @@ export function stepCircuit(s: CircuitState, inp: CircuitInputs, dtS: number): C
   const fgfLps = Math.max(0, inp.freshGasFlowLpm) / 60;
   // 換気が止まっているときに 0 除算しないための下限
   const mvLps = Math.max(K.minMinuteVolumeLpm.value, inp.minuteVolumeLpm) / 60;
-  const vo2Lps = Math.max(0, inp.vo2MlPerMin) / 1000 / 60;
+  // 回路が外れている間は患者と回路の間でガスが行き来しないので、酸素の消費も回路へ戻る呼気も止まる
+  // （回路は新鮮ガスの組成に近づいていく）
+  const vo2Lps = inp.disconnected ? 0 : Math.max(0, inp.vo2MlPerMin) / 1000 / 60;
 
   // 新鮮ガスが分時換気量を満たすぶんだけ再呼吸が減る（満たせば再呼吸なし）
   const freshShare = clamp(fgfLps / mvLps, 0, 1);
@@ -120,9 +126,7 @@ export function stepCircuit(s: CircuitState, inp: CircuitInputs, dtS: number): C
 
   // CO2 の収支（L/s）。新鮮ガスにも室内気にも CO2 は無いので、入ってくるのは患者からの戻りだけ
   const fco2Inspired = clamp((1 - freshShare) * s.fco2, 0, 1);
-  // 回路が外れている間は患者が回路から吸わず回路へも吐かないので、CO2 の出入りも吸収剤の消費も止まる。
-  // shortcut: 酸素の収支は外れている間も患者がつながっている前提のまま（段階 6a の挙動を変えない）。
-  // 長い回路外れの後の回路酸素濃度がずれるので、6d-2 でリークを入れるときに酸素側もそろえる
+  // 回路が外れている間は患者が回路から吸わず回路へも吐かないので、CO2 の出入りも吸収剤の消費も止まる
   const vco2Lps = inp.disconnected ? 0 : Math.max(0, inp.vco2MlPerMin) / 1000 / 60;
   // 吸気 CO2 が動脈血の CO2 に近づくほど、分圧差が無くなって患者から CO2 が出ていかなくなる
   const gradient = clamp(1 - inspiredCo2MmHg({ ...s, fco2Inspired }) / Math.max(1, inp.paco2MmHg), 0, 1);
@@ -137,6 +141,7 @@ export function stepCircuit(s: CircuitState, inp: CircuitInputs, dtS: number): C
     fco2: clamp(s.fco2 + (dCo2 / K.circuitVolumeL.value) * dtS, 0, 1),
     fco2Inspired,
     absorberUsedL: s.absorberUsedL + absorbedLps * dtS,
+    entrainedLpm: entrainedLps * 60,
   };
 }
 
