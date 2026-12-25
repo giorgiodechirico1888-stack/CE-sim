@@ -884,7 +884,7 @@ describe('始業点検（段階 6e）', () => {
 
   it('CO2 吸収剤は破過の割合を境に判定が変わる', () => {
     const atRemaining = (fraction: number) => runCheckout({
-      vent: { circuitOpen: false }, faults: NO_FAULTS,
+      vent: { circuitOpen: false }, faults: NO_FAULTS, cylinderPressureMPa: ANES.cylinderFullMPa.value,
       circuit: { ...initCircuit(0.5), absorberUsedL: ANES.absorberCapacityL.value * (1 - fraction) },
     }, DEF).items.find((i) => i.id === 'absorber');
     const edge = ANES.absorberBreakthroughFraction.value;
@@ -894,7 +894,7 @@ describe('始業点検（段階 6e）', () => {
 
   it('注入できるトラブルはどれか 1 項目で不合格になる（アラームを出さない O2 センサーの故障も見つかる）', () => {
     const byFault: Record<string, string> = {
-      disconnect: 'assembly', leak: 'leak', exhaust: 'exhaust', o2supply: 'o2supply', o2sensor: 'o2meter', absorber: 'absorber',
+      disconnect: 'assembly', leak: 'leak', exhaust: 'exhaust', o2supply: 'o2supply', o2sensor: 'o2meter', absorber: 'absorber', cylinder: 'cylinder',
     };
     // トラブルが増えたら点検の対応も足す（増やしただけで気づかないことを防ぐ）
     expect(Object.keys(byFault).sort()).toEqual(Object.keys(ANESTHESIA_FAULTS).sort());
@@ -921,5 +921,82 @@ describe('始業点検（段階 6e）', () => {
     const items = runCheckout(anesState(start()), DEF).items;
     expect(new Set(items.map((i) => i.id)).size).toBe(items.length);
     for (const i of items) expect(auto.has(i.no), `${i.id} → 項目 ${i.no}`).toBe(true);
+  });
+});
+
+describe('酸素ボンベと O2 流量計（段階 6e-2）', () => {
+  const noPipeline = (sim: Simulation) => setDeviceFault(sim, 'anesthesia', 'o2supply', true);
+  const pressure = (sim: Simulation) => anesState(sim).cylinderPressureMPa;
+
+  it('配管が途絶えても、バルブを開けたボンベがあれば新鮮ガスの酸素濃度が保たれる', () => {
+    const closed = run(noPipeline(start({ freshGasO2Pct: 100 })), 120);
+    const open = run(noPipeline(start({ freshGasO2Pct: 100, cylinderOpen: true })), 120);
+    expect(anesState(closed).circuit.fo2).toBeLessThan(0.5); // 空気に切り替わっている
+    expect(anesState(open).circuit.fo2).toBeGreaterThan(0.9);
+    // 配管が途絶えていること自体のアラームは、ボンベを開けても鳴り続ける（原因は直っていない）
+    expect(codes(open)).toContain('O2_SUPPLY_LOW');
+  }, 60_000);
+
+  it('ボンベから引いた間だけ、酸素として出た量のぶん残圧が減る', () => {
+    const full = ANES.cylinderFullMPa.value;
+    const dropFor = (litres: number) => full - (litres / ANES.cylinderCapacityL.value) * full;
+    expect(pressure(run(start({ cylinderOpen: true }), 60))).toBe(full); // 配管が生きていれば減らない
+    expect(pressure(run(noPipeline(start()), 60))).toBe(full); // バルブが閉じていれば減らない
+    // 新鮮ガス 10 L/min の 50% が酸素。1 分で 5 L
+    const mixer = run(noPipeline(start({ cylinderOpen: true, freshGasFlowLpm: 10, freshGasO2Pct: 50 })), 60);
+    expect(pressure(mixer)).toBeCloseTo(dropFor(5), 3);
+    // O2 吸入（Aux. O2）は回路に入らないが、ボンベからは出ていく。新鮮ガス 2 L/min の 50% ＋ 流量計 4 L/min ＝ 5 L
+    const aux = run(noPipeline(start({ cylinderOpen: true, o2Switch: 'aux', o2FlowLpm: 4 })), 60);
+    expect(pressure(aux)).toBeCloseTo(dropFor(5), 3);
+    // 緊急時 O2 供給（Add. O2）も同じ流量計から出る。二重に引かない
+    const add = run(noPipeline(start({ cylinderOpen: true, o2Switch: 'add', o2FlowLpm: 4 })), 60);
+    expect(pressure(add)).toBeCloseTo(dropFor(5), 3);
+  }, 60_000);
+
+  it('空のボンベは教員が交換でき、交換すると満充填に戻ってアラームが消える', () => {
+    const emptied = run(setDeviceFault(start(), 'anesthesia', 'cylinder', true), 1);
+    expect(codes(emptied)).toContain('O2_CYLINDER_EMPTY');
+    const replaced = run(setDeviceFault(emptied, 'anesthesia', 'cylinder', false), 1);
+    expect(pressure(replaced)).toBe(ANES.cylinderFullMPa.value);
+    expect(codes(replaced)).not.toContain('O2_CYLINDER_EMPTY');
+  }, 60_000);
+
+  it('ボンベと Add. O2 で出るアラームも manifest に書いてある', () => {
+    const sim = run(setDeviceFault(start({ o2Switch: 'add', o2FlowLpm: 2 }), 'anesthesia', 'cylinder', true), 1);
+    const declared = anesManifest.alarms.map((a) => a.code);
+    for (const c of codes(sim)) expect(declared, c).toContain(c);
+    expect(codes(sim)).toEqual(expect.arrayContaining(['O2_CYLINDER_EMPTY', 'ADD_O2_ACTIVE']));
+  }, 60_000);
+
+  it('残圧が交換の目安を切ると「残量わずか」、空になると「残量なし」が出て空気に戻る', () => {
+    const atMPa = (mpa: number) => setDeviceState<AnesthesiaState>(start({ cylinderOpen: true, freshGasO2Pct: 100 }), 'anesthesia', (s) => ({ ...s, cylinderPressureMPa: mpa }));
+    expect(codes(run(atMPa(ANES.cylinderLowMPa.value - 1), 1))).toContain('O2_CYLINDER_LOW');
+    expect(codes(run(atMPa(ANES.cylinderLowMPa.value + 1), 1))).not.toContain('O2_CYLINDER_LOW');
+    const empty = run(noPipeline(atMPa(0)), 120);
+    expect(codes(empty)).toContain('O2_CYLINDER_EMPTY');
+    expect(anesState(empty).circuit.fo2).toBeLessThan(0.5);
+  }, 60_000);
+
+  it('緊急時 O2 供給は回路に純酸素を入れて麻酔薬を薄め、O2 吸入は回路に効かない', () => {
+    const base = { freshGasFlowLpm: 1, freshGasO2Pct: 30, sevofluranePct: 2, o2FlowLpm: 6 };
+    const aux = run(start({ ...base, o2Switch: 'aux' }), 180);
+    const add = run(start({ ...base, o2Switch: 'add' }), 180);
+    expect(anesState(add).circuit.fo2).toBeGreaterThan(anesState(aux).circuit.fo2 + 0.2);
+    expect(anesState(add).agent.inspiredPct).toBeLessThan(anesState(aux).agent.inspiredPct);
+    expect(codes(add)).toContain('ADD_O2_ACTIVE');
+    expect(codes(aux)).not.toContain('ADD_O2_ACTIVE');
+  }, 60_000);
+
+  it('始業点検はボンベの残圧を見る', () => {
+    const low = setDeviceState<AnesthesiaState>(start(), 'anesthesia', (s) => ({ ...s, cylinderPressureMPa: ANES.cylinderLowMPa.value - 0.1 }));
+    const r = runCheckout(anesState(low), DEF);
+    expect(r.items.find((i) => i.id === 'cylinder')?.ok).toBe(false);
+    expect(r.passed).toBe(false);
+    expect(runCheckout(anesState(start()), DEF).passed).toBe(true);
+  });
+
+  it('O2 スイッチの知らない位置と範囲外の流量は入口で拒否する', () => {
+    expect(validateAnesthesiaSettings({ ...DEF, o2Switch: 'both' as unknown as 'aux' })).toContainEqual(expect.stringContaining('o2Switch'));
+    expect(validateAnesthesiaSettings({ ...DEF, o2FlowLpm: 99 })).toContainEqual(expect.stringContaining('o2FlowLpm'));
   });
 });

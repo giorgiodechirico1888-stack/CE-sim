@@ -6,22 +6,99 @@
   "category": "anesthesia",
   "entry": "devices/anesthesia/engine/index.ts",
   "patientStateRange": "^0.2.0",
-  "reads": ["respiratory", "gasExchange.paco2MmHg", "gasExchange.vco2MlPerMin", "circulation.mapMmHg", "demographics.ageY"],
-  "writes": ["respiratory.pawCmH2O", "respiratory.flowLps", "respiratory.volumeAboveFrcMl", "respiratory.autoPeepCmH2O", "gasExchange.fio2", "gasExchange.etco2MmHg", "gasExchange.anesthetic"],
+  "reads": [
+    "respiratory",
+    "gasExchange.paco2MmHg",
+    "gasExchange.vco2MlPerMin",
+    "circulation.mapMmHg",
+    "demographics.ageY"
+  ],
+  "writes": [
+    "respiratory.pawCmH2O",
+    "respiratory.flowLps",
+    "respiratory.volumeAboveFrcMl",
+    "respiratory.autoPeepCmH2O",
+    "gasExchange.fio2",
+    "gasExchange.etco2MmHg",
+    "gasExchange.anesthetic"
+  ],
   "exclusiveGroup": "airway",
   "internalStepMs": 1,
-  "faults": ["disconnect", "absorber", "o2supply", "o2sensor", "leak", "exhaust"],
+  "faults": [
+    "disconnect",
+    "absorber",
+    "o2supply",
+    "o2sensor",
+    "leak",
+    "exhaust",
+    "cylinder"
+  ],
   "alarms": [
-    { "code": "PAW_HIGH", "priority": "high", "source": "人工呼吸器エンジンの圧上限（設定 Pmax）。Atlan の警報条件は未確認" },
-    { "code": "APNEA", "priority": "high", "source": "最後の呼吸開始から設定時間を超えたら。Atlan は発生遅延と中→高の格上げがあるが未実装（MR-027）" },
-    { "code": "MV_LOW", "priority": "high", "source": "分時換気量下限。Atlan は開始後 45 秒の抑止があるが未実装（MR-027）" },
-    { "code": "FIO2_LOW", "priority": "high", "source": "吸入酸素濃度下限。既定 30%（『TEXT 麻酔・蘇生学 改訂4版』PDF p.220。Atlan の既定値は未確認、MR-029）" },
-    { "code": "PEEP_LOW", "priority": "medium", "source": "直近の呼吸の最高気道内圧が PEEP ＋ 2 cmH2O に届かない。実機の「PEEP/CPAP 低下」（中優先度、原因にリーク・回路外れ・新鮮ガス不足・バッグの閉塞）に合わせた（『Atlan A350 取扱説明書』PDF p.252）。差の 2 cmH2O は未確認（MR-034）" },
-    { "code": "FICO2_HIGH", "priority": "medium", "source": "吸気 CO2 上限 5 mmHg。実機の「inCO2 上昇」（中優先度）に対応する（『Atlan A350 取扱説明書』PDF p.247）。吸気に CO2 が残るのは CO2 の再呼吸（『臨床麻酔科学書』PDF p.166）。閾値は未確認（MR-034）" },
-    { "code": "PAW_SUSTAINED", "priority": "high", "source": "回路に溜まった圧が 5 cmH2O を超えた。実機の「気道内圧持続的上昇」（高優先度、原因に余剰ガス排出システムの不良）に合わせた（『Atlan A350 取扱説明書』PDF p.256）。閾値と実機の判定時間は未確認（MR-037）" },
-    { "code": "PRESSURE_RELIEF", "priority": "medium", "source": "回路の圧が内部の圧力リリーフバルブの開放圧に達した。実機の「圧力リリーフバルブ開放」（中優先度、対処は APL 弁とフレッシュガスの設定の確認）に対応する（『Atlan A350 取扱説明書』PDF p.252）。開放圧は未確認（MR-037）" },
-    { "code": "ROOM_AIR_ENTRAINMENT", "priority": "medium", "source": "新鮮ガスが酸素消費量に足りず、回路モデルが室内気を引き込んでいる。実機の「外気導入有効」（中優先度、原因は患者を換気するガスの不足）に対応する（『Atlan A350 取扱説明書』PDF p.255）。実機は換気バッグの残量で判定する（MR-036）" },
-    { "code": "O2_SUPPLY_LOW", "priority": "high", "source": "実機の「O2 配管供給低下」「O2 投与なし」（いずれも高優先度）に対応する。O2 が使えなくなるとガスミキサーが空気で代替する（『Atlan A350 取扱説明書』PDF p.251）。酸素ボンベ・緊急時の酸素供給は未実装" }
+    {
+      "code": "PAW_HIGH",
+      "priority": "high",
+      "source": "人工呼吸器エンジンの圧上限（設定 Pmax）。Atlan の警報条件は未確認"
+    },
+    {
+      "code": "APNEA",
+      "priority": "high",
+      "source": "最後の呼吸開始から設定時間を超えたら。Atlan は発生遅延と中→高の格上げがあるが未実装（MR-027）"
+    },
+    {
+      "code": "MV_LOW",
+      "priority": "high",
+      "source": "分時換気量下限。Atlan は開始後 45 秒の抑止があるが未実装（MR-027）"
+    },
+    {
+      "code": "FIO2_LOW",
+      "priority": "high",
+      "source": "吸入酸素濃度下限。既定 30%（『TEXT 麻酔・蘇生学 改訂4版』PDF p.220。Atlan の既定値は未確認、MR-029）"
+    },
+    {
+      "code": "PEEP_LOW",
+      "priority": "medium",
+      "source": "直近の呼吸の最高気道内圧が PEEP ＋ 2 cmH2O に届かない。実機の「PEEP/CPAP 低下」（中優先度、原因にリーク・回路外れ・新鮮ガス不足・バッグの閉塞）に合わせた（『Atlan A350 取扱説明書』PDF p.252）。差の 2 cmH2O は未確認（MR-034）"
+    },
+    {
+      "code": "FICO2_HIGH",
+      "priority": "medium",
+      "source": "吸気 CO2 上限 5 mmHg。実機の「inCO2 上昇」（中優先度）に対応する（『Atlan A350 取扱説明書』PDF p.247）。吸気に CO2 が残るのは CO2 の再呼吸（『臨床麻酔科学書』PDF p.166）。閾値は未確認（MR-034）"
+    },
+    {
+      "code": "PAW_SUSTAINED",
+      "priority": "high",
+      "source": "回路に溜まった圧が 5 cmH2O を超えた。実機の「気道内圧持続的上昇」（高優先度、原因に余剰ガス排出システムの不良）に合わせた（『Atlan A350 取扱説明書』PDF p.256）。閾値と実機の判定時間は未確認（MR-037）"
+    },
+    {
+      "code": "PRESSURE_RELIEF",
+      "priority": "medium",
+      "source": "回路の圧が内部の圧力リリーフバルブの開放圧に達した。実機の「圧力リリーフバルブ開放」（中優先度、対処は APL 弁とフレッシュガスの設定の確認）に対応する（『Atlan A350 取扱説明書』PDF p.252）。開放圧は未確認（MR-037）"
+    },
+    {
+      "code": "ROOM_AIR_ENTRAINMENT",
+      "priority": "medium",
+      "source": "新鮮ガスが酸素消費量に足りず、回路モデルが室内気を引き込んでいる。実機の「外気導入有効」（中優先度、原因は患者を換気するガスの不足）に対応する（『Atlan A350 取扱説明書』PDF p.255）。実機は換気バッグの残量で判定する（MR-036）"
+    },
+    {
+      "code": "O2_SUPPLY_LOW",
+      "priority": "high",
+      "source": "実機の「O2 配管供給低下」「O2 投与なし」（いずれも高優先度）に対応する。O2 が使えなくなるとガスミキサーが空気で代替する（『Atlan A350 取扱説明書』PDF p.251）。バルブを開けた酸素ボンベがあればそちらから供給する（段階 6e-2）"
+    },
+    {
+      "code": "O2_CYLINDER_EMPTY",
+      "priority": "high",
+      "source": "酸素ボンベの残圧が 0 になった。実機の「O2 ボンベ残量なし」（高優先度、原因「ボンベが空か閉じています」、対処はボンベの交換か配管の使用）に対応する（『Atlan A350 取扱説明書』PDF p.251）。実機はバルブの下流で測るので閉じたボンベも対象になるが、この教材はボンベそのものの残圧で判定する（MR-040）"
+    },
+    {
+      "code": "O2_CYLINDER_LOW",
+      "priority": "medium",
+      "source": "酸素ボンベの残圧が 5 MPa を切った。実機の「O2 ボンベ残量わずか」に対応する（『Atlan A350 取扱説明書』PDF p.251。優先度は資料から読み取れず未確認）。5 MPa は始業点検の交換基準（『麻酔器の始業点検』PDF p.2・p.6）の流用で、実機の作動値ではない（MR-040）"
+    },
+    {
+      "code": "ADD_O2_ACTIVE",
+      "priority": "medium",
+      "source": "O2 スイッチが緊急時 O2 供給（Add. O2）のまま。実機の「\"Add. O2\" 有効」（中優先度、対処は流量調整弁を閉じて Aux. O2 に戻す）に対応する（『Atlan A350 取扱説明書』PDF p.245）"
+    }
   ],
   "settings": ["mode", "vtMl", "rrPerMin", "ieRatio", "inspPausePct", "pinspCmH2O", "peepCmH2O", "pmaxCmH2O", "freshGasFlowLpm", "freshGasO2Pct", "mvLoLpm", "apneaS", "fio2LoPct", "bagStrength", "aplCmH2O", "o2Flush", "sevofluranePct", "desfluranePct"],
   "specStatus": "unverified_placeholder",

@@ -18,11 +18,10 @@ export { ANES, ANES_RANGES } from './params';
  * 回路のガス収支と換気の制御だけ。換気の力学は人工呼吸器エンジンに設定を写して任せる（Atlan はピストン式で
  * 新鮮ガスが一回換気量に乗らないので、この共有が実機側からも支持される）。
  *
- * 段階 6e まで: 画面・用手換気（MAN/SPON）・O2 フラッシュ・O2 センサーの表示・気化器と麻酔薬（MAC）・
+ * 段階 6e-2 まで: 画面・用手換気（MAN/SPON）・O2 フラッシュ・O2 センサーの表示・気化器と麻酔薬（MAC）・
  * CO2 吸収剤の枯渇・回路外れ・酸素供給の途絶・O2 センサーの故障・回路のリーク・余剰ガス排除の閉塞・APL 弁の全閉・
- * シナリオからのトラブル注入（6d-3）・始業点検（6e）。
- * 無いもの: 酸素ボンベ・緊急時の酸素供給（Add. O2）・O2 吸入（Aux. O2）（MR-036）、
- * アラームの発生遅延・格上げ・ラッチ（Phase 3c と共通の別 PR）。
+ * シナリオからのトラブル注入（6d-3）・始業点検（6e）・酸素ボンベと O2 流量計（6e-2）。
+ * 無いもの: アラームの発生遅延・格上げ・ラッチ（Phase 3c と共通の別 PR）。
  */
 export interface AnesthesiaState {
   vent: VentState;
@@ -33,9 +32,28 @@ export interface AnesthesiaState {
   agent: AgentState;
   /** 回路に溜まった圧 cmH2O（段階 6d-2）。出口が塞がると上がり、解けると抜ける。PEEP と吸気圧に上乗せして効く */
   backPressureCmH2O: number;
+  /** 酸素ボンベの残圧 MPa（段階 6e-2）。バルブを開けて配管の代わりに使うと減る */
+  cylinderPressureMPa: number;
   /** 機器のトラブル（段階 6d）。画面やシナリオから注入する */
   faults: AnesthesiaFaults;
 }
+
+/**
+ * 酸素を供給できるか（段階 6e-2）。配管が生きていればそちら、途絶えていればバルブを開けた
+ * ボンベから供給する（実機もボンベの 1 次圧調整器を中央配管圧より少し低く設定し、配管を優先させる。
+ * 『TEXT 麻酔・蘇生学 改訂4版』PDF p.214）。どちらも無ければガスミキサーは空気に切り替わる
+ * （『Atlan A350 取扱説明書』PDF p.251）
+ */
+export const o2Available = (s: AnesthesiaState, set: AnesthesiaSettings) =>
+  !s.faults.o2SupplyFailed || (set.cylinderOpen && s.cylinderPressureMPa > 0);
+
+/** いまボンベから引いているか（配管が途絶えていて、バルブが開いていて、残圧があるとき） */
+export const onCylinder = (s: AnesthesiaState, set: AnesthesiaSettings) =>
+  s.faults.o2SupplyFailed && set.cylinderOpen && s.cylinderPressureMPa > 0;
+
+/** 緊急時 O2 供給（Add. O2）が呼吸回路に入れている純酸素 L/min。O2 吸入（Aux. O2）は鼻腔カニューレへ出るので 0 */
+export const addO2Lpm = (s: AnesthesiaState, set: AnesthesiaSettings) =>
+  set.o2Switch === 'add' && o2Available(s, set) ? set.o2FlowLpm : 0;
 
 /**
  * 注入できる機器のトラブル（段階 6d）。回路外れは人工呼吸器エンジンが持つ `vent.circuitOpen` を使う。
@@ -64,6 +82,8 @@ export const ANESTHESIA_FAULTS: NonNullable<DeviceModule<AnesthesiaState, Anesth
   disconnect: { is: (s) => s.vent.circuitOpen, set: (s, on) => ({ ...s, vent: { ...s.vent, circuitOpen: on } }) },
   absorber: { is: (s) => absorberRemaining(s.circuit) <= 0, set: (s, on) => ({ ...s, circuit: on ? exhaustAbsorber(s.circuit) : replaceAbsorber(s.circuit) }) },
   o2supply: { is: (s) => s.faults.o2SupplyFailed, set: (s, on) => ({ ...s, faults: { ...s.faults, o2SupplyFailed: on } }) },
+  // 空のボンベ（段階 6e-2）。直すのは交換に当たる。吸収剤と同じく「空か満タン」の 2 値で、途中まで使った缶に戻せない
+  cylinder: { is: (s) => s.cylinderPressureMPa <= 0, set: (s, on) => ({ ...s, cylinderPressureMPa: on ? 0 : K.cylinderFullMPa.value }) },
   o2sensor: { is: (s) => s.faults.o2SensorFailed, set: (s, on) => ({ ...s, faults: { ...s.faults, o2SensorFailed: on } }) },
   leak: { is: (s) => s.faults.circuitLeak, set: (s, on) => ({ ...s, faults: { ...s.faults, circuitLeak: on } }) },
   exhaust: { is: (s) => s.faults.exhaustBlocked, set: (s, on) => ({ ...s, faults: { ...s.faults, exhaustBlocked: on } }) },
@@ -107,14 +127,34 @@ function withLeak<P extends { respiratory: { leakLpsPerCmH2O?: number } }>(patie
   return { ...patient, respiratory: { ...r, leakLpsPerCmH2O: (r.leakLpsPerCmH2O ?? 0) + K.leakConductanceLpsPerCmH2O.value } };
 }
 
-/** 新鮮ガスの流量と酸素濃度（酸素フラッシュを押している間は純酸素を高流量で流す） */
-function freshGas(set: AnesthesiaSettings, faults: AnesthesiaFaults) {
-  // 酸素の供給が途絶えると、酸素の配管から来るガスは無くなる。
+/**
+ * 回路に入る新鮮ガスの流量と酸素濃度（酸素フラッシュを押している間は純酸素を高流量で流す）。
+ * 緊急時 O2 供給（Add. O2）はガスミキサーを通らない純酸素なので、ここで混ぜる。
+ * mixerLpm は気化器を通る流量で、麻酔薬が薄まる割合の計算に使う
+ */
+function freshGas(s: AnesthesiaState, set: AnesthesiaSettings) {
+  // 酸素が無ければ、酸素の配管からもボンベからも来るガスが無くなる。
   // 低酸素防止装置は扱わない（N2O 非対応。教員判断 2026-12-24 §6-8）ので、空気に切り替わるだけとする
-  if (faults.o2SupplyFailed) return { flowLpm: set.freshGasFlowLpm, o2Fraction: K.roomAirO2Fraction.value };
-  return set.o2Flush
-    ? { flowLpm: K.o2FlushLpm.value, o2Fraction: 1 }
-    : { flowLpm: set.freshGasFlowLpm, o2Fraction: set.freshGasO2Pct / 100 };
+  const mixer = !o2Available(s, set) ? { flowLpm: set.freshGasFlowLpm, o2Fraction: K.roomAirO2Fraction.value }
+    : set.o2Flush ? { flowLpm: K.o2FlushLpm.value, o2Fraction: 1 }
+      : { flowLpm: set.freshGasFlowLpm, o2Fraction: set.freshGasO2Pct / 100 };
+  const add = addO2Lpm(s, set);
+  const mixerLpm = mixer.flowLpm, mixerO2Fraction = mixer.o2Fraction;
+  if (add <= 0) return { ...mixer, mixerLpm, mixerO2Fraction };
+  const flowLpm = mixerLpm + add;
+  return { flowLpm, o2Fraction: (mixerLpm * mixerO2Fraction + add) / flowLpm, mixerLpm, mixerO2Fraction };
+}
+
+/**
+ * ボンベから引いた酸素のぶんだけ残圧を下げる（段階 6e-2）。
+ * ボンベから出るのは酸素だけで、新鮮ガスの残り（空気のぶん）は空気の配管から来る。
+ * 流量計（O2 吸入・緊急時 O2 供給）に流したガスは純酸素なので全量がボンベから出ていく
+ */
+function stepCylinder(s: AnesthesiaState, set: AnesthesiaSettings, gas: { mixerLpm: number; mixerO2Fraction: number }, dtS: number): number {
+  if (!onCylinder(s, set)) return s.cylinderPressureMPa;
+  const drawnL = ((gas.mixerLpm * gas.mixerO2Fraction + set.o2FlowLpm) / 60) * dtS;
+  const dropMPa = (drawnL / K.cylinderCapacityL.value) * K.cylinderFullMPa.value;
+  return Math.max(0, s.cylinderPressureMPa - dropMPa);
 }
 
 /** 回路のガス収支に使う分時換気量 L/min（直近の呼吸の実測。まだ無ければ設定から。PC-CMV は設定の VT が出る保証が無い） */
@@ -154,6 +194,7 @@ const anesthesia: DeviceModule<AnesthesiaState, AnesthesiaSettings> = {
     agent: initAgent(openVaporizer(set)?.agent ?? 'sevoflurane'),
     faults: NO_FAULTS,
     backPressureCmH2O: 0,
+    cylinderPressureMPa: K.cylinderFullMPa.value,
   }),
 
   validate: validateAnesthesiaSettings,
@@ -170,7 +211,8 @@ const anesthesia: DeviceModule<AnesthesiaState, AnesthesiaSettings> = {
   step(patient, s, set, dtMs) {
     // 麻酔薬は自発呼吸を用量依存性に抑える（教員判断 2026-12-24 §6-5: Core の生理式は変えず機器側で表す）。
     // 吸気努力を下げ、回数をやや上げるので分時換気量は下がる
-    const gas = freshGas(set, s.faults);
+    const gas = freshGas(s, set);
+    const cylinderPressureMPa = stepCylinder(s, set, gas, dtMs / 1000);
     // 回路に溜まった圧は前のティックの値を使う（刻みは 5 ms なので遅れは見えない）
     const backPressureCmH2O = stepBackPressure(patient, s, set, gas.flowLpm, dtMs / 1000);
     const forEngine = withLeak(depressSpontaneous(patient, macNow(s, patient)), s.faults);
@@ -199,12 +241,13 @@ const anesthesia: DeviceModule<AnesthesiaState, AnesthesiaSettings> = {
     const agent = stepAgent(prev, {
       // 急速酸素供給は気化器を通らない純酸素なので、押している間は回路の麻酔薬が薄まる
       // （押すと麻酔が深くなるのは実機と逆。術中覚醒につながる操作として教える）
-      dialPct: set.o2Flush ? 0 : (vapor?.dialPct ?? 0),
+      // 緊急時 O2 供給も気化器を通らないので、入れたぶんだけ回路の麻酔薬が薄まる
+      dialPct: set.o2Flush ? 0 : (vapor?.dialPct ?? 0) * (gas.flowLpm > 0 ? gas.mixerLpm / gas.flowLpm : 1),
       freshGasFlowLpm: gas.flowLpm,
       minuteVolumeLpm: mvLpm,
       vo2MlPerMin: PHYSIOLOGY.apneaVo2MlPerMin.value,
     }, dtS);
-    return { vent, circuit, sensorFo2, agent, faults: s.faults, backPressureCmH2O };
+    return { vent, circuit, sensorFo2, agent, faults: s.faults, backPressureCmH2O, cylinderPressureMPa };
   },
 
   effects(patient, s, set) {
@@ -281,6 +324,13 @@ const anesthesia: DeviceModule<AnesthesiaState, AnesthesiaSettings> = {
     }
     // 『Atlan A350 取扱説明書』PDF p.251「O2 配管供給低下」（高優先度）
     if (s.faults.o2SupplyFailed) a.push({ code: 'O2_SUPPLY_LOW', priority: 'high', label: 'O2 配管供給低下' });
+    // 酸素ボンベ（段階 6e-2）。『Atlan A350 取扱説明書』PDF p.251「O2 ボンベ残量なし」（高優先度）・
+    // 「O2 ボンベ残量わずか」（優先度は抽出では読めず未確認）。実機はバルブの下流で測るので、
+    // 閉じたボンベも「残量なし」になるが、この教材はボンベそのものの残圧で判定する
+    if (s.cylinderPressureMPa <= 0) a.push({ code: 'O2_CYLINDER_EMPTY', priority: 'high', label: 'O2 ボンベ残量なし' });
+    else if (s.cylinderPressureMPa < K.cylinderLowMPa.value) a.push({ code: 'O2_CYLINDER_LOW', priority: 'medium', label: 'O2 ボンベ残量わずか' });
+    // 緊急時 O2 供給を出したままにしない（同 p.245「"Add. O2" 有効」、中優先度）
+    if (set.o2Switch === 'add') a.push({ code: 'ADD_O2_ACTIVE', priority: 'medium', label: '「Add. O2」有効' });
     // O2 センサーの故障にアラームは出さない。表示が固まったまま黙って嘘をつくのがこのトラブルで、
     // 機器が教えてくれるなら学ぶことが無くなる。気づく手立ては始業点検の 21% 較正（6e）と、
     // 新鮮ガスを変えても表示が動かないことに気づくこと（『TEXT 麻酔・蘇生学 改訂4版』PDF p.218）

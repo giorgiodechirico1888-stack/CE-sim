@@ -76,6 +76,16 @@ export interface AnesthesiaSettings {
   aplCmH2O: number;
   /** 酸素フラッシュ（押している間だけ純酸素を高流量で流す） */
   o2Flush: boolean;
+  /** 酸素ボンベのバルブを開けているか（段階 6e-2）。配管が途絶えたときの予備の供給源 */
+  cylinderOpen: boolean;
+  /**
+   * O2 スイッチ（段階 6e-2）。aux = O2 吸入（鼻腔カニューレ用のアウトレット。呼吸回路には入らない）、
+   * add = 緊急時 O2 供給（ガスミキサーを通さず呼吸回路に純酸素を入れる）。
+   * 『Atlan A350 取扱説明書』PDF p.34
+   */
+  o2Switch: 'aux' | 'add';
+  /** O2 流量計の流量 L/min（O2 吸入と緊急時 O2 供給で共通。同 PDF p.34） */
+  o2FlowLpm: number;
   /** セボフルラン気化器の濃度調節ダイアル Vol%（0 で気化器オフ） */
   sevofluranePct: number;
   /** デスフルラン気化器の濃度調節ダイアル Vol%（0 で気化器オフ） */
@@ -98,6 +108,8 @@ export const DEFAULT_ANESTHESIA_SETTINGS: AnesthesiaSettings = {
   freshGasFlowLpm: 2, freshGasO2Pct: 50,
   mvLoLpm: 3, apneaS: 20, fio2LoPct: 30,
   bagStrength: 'mid', aplCmH2O: 20, o2Flush: false,
+  // 実機もボンベは閉じたまま予備として付けておく（『Atlan A350 取扱説明書』PDF p.62）
+  cylinderOpen: false, o2Switch: 'aux', o2FlowLpm: 0,
   sevofluranePct: 0, desfluranePct: 0,
 };
 
@@ -155,6 +167,7 @@ export function validateAnesthesiaSettings(set: AnesthesiaSettings): string[] {
   const MODES: AnesthesiaMode[] = ['VC_CMV', 'PC_CMV', 'MAN', 'SPON'];
   if (!MODES.includes(set.mode)) e.push(`mode: ${String(set.mode)} は未対応`);
   if (!['weak', 'mid', 'strong'].includes(set.bagStrength)) e.push(`bagStrength: ${String(set.bagStrength)} は未対応`);
+  if (!['aux', 'add'].includes(set.o2Switch)) e.push(`o2Switch: ${String(set.o2Switch)} は未対応`);
   if (set.aplCmH2O % ANES.aplStepCmH2O.value !== 0) e.push(`APL 弁 ${set.aplCmH2O} cmH2O は ${ANES.aplStepCmH2O.value} cmH2O 刻みで設定する`);
   for (const [k, [min, max]] of Object.entries(R)) {
     const v = set[k as keyof typeof R];

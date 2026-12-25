@@ -716,13 +716,13 @@ test('麻酔器: 始業点検でリークと O2 センサーの故障が見つ�
   const result = page.locator('#anes-checkout-result');
   await page.locator('#anes-checkout-run').click();
   await expect(result).toContainText('自動判定はすべて合格しました');
-  await expect(result).toContainText('自分で確かめる項目の残り 7 件');
+  await expect(result).toContainText('自分で確かめる項目の残り 6 件');
   await expect(result).toContainText('圧低下 0.0 cmH2O');
 
   // 自分で確かめる項目にチェックを入れると残りが減る
-  await page.locator('#anes-checkout-1').check();
+  await page.locator('#anes-checkout-2').check();
   await page.locator('#anes-checkout-run').click();
-  await expect(result).toContainText('自分で確かめる項目の残り 6 件');
+  await expect(result).toContainText('自分で確かめる項目の残り 5 件');
 
   // アラームを出さない O2 センサーの故障も、始業点検なら見つかる
   await page.getByText('トラブルを起こす（教員用）').click();
@@ -733,4 +733,29 @@ test('麻酔器: 始業点検でリークと O2 センサーの故障が見つ�
   await expect(result.locator('li.error')).toHaveCount(2);
   await expect(result).toContainText('リークテスト');
   await expect(result).toContainText('酸素濃度計の較正');
+});
+
+test('麻酔器: 酸素の配管が途絶えてもボンベを開ければ吸入酸素濃度が戻る（段階 6e-2）', async ({ page }) => {
+  // 模擬時間で 10 分ぶん進める
+  test.setTimeout(120_000);
+  await page.clock.install();
+  await page.goto('/');
+  await page.getByLabel('気道の機器（同時に 1 台）').selectOption('anesthesia');
+  const nums = page.locator('#anes-numerics'), value = (label: string) => nums.locator(`dt:text-is("${label}") + dd`);
+  const alarms = page.locator('#anes-alarms');
+  await advance(page, 120_000);
+  await expect(value('酸素ボンベの残圧')).toHaveText('14.7 MPa');
+
+  await page.getByText('トラブルを起こす（教員用）').click();
+  await page.getByRole('button', { name: '酸素の供給を止める' }).click();
+  await advance(page, 240_000);
+  await expect(alarms).toContainText('O2 配管供給低下');
+  await expect(value('吸入酸素濃度 FiO2')).toHaveText(/^[12][0-9] %$/); // 空気に切り替わっている（酸素消費のぶん 21% より下がる）
+
+  await page.getByRole('button', { name: '酸素ボンベを開ける' }).click();
+  await advance(page, 240_000);
+  await expect(value('吸入酸素濃度 FiO2')).toHaveText(/^4[0-9] %$/);
+  expect(Number((await value('酸素ボンベの残圧').innerText()).replace(' MPa', ''))).toBeLessThan(14.7);
+  // 配管の原因は直っていないのでアラームは鳴り続ける
+  await expect(alarms).toContainText('O2 配管供給低下');
 });

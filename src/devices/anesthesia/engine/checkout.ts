@@ -13,6 +13,8 @@ import { absorberRemaining, type CircuitState } from './circuit';
 export interface CheckoutTarget {
   vent: { circuitOpen: boolean };
   circuit: CircuitState;
+  /** 酸素ボンベの残圧 MPa（段階 6e-2） */
+  cylinderPressureMPa: number;
   faults: { circuitLeak: boolean; exhaustBlocked: boolean; o2SupplyFailed: boolean; o2SensorFailed: boolean };
 }
 
@@ -46,7 +48,7 @@ export type CheckoutBy = 'auto' | 'self' | 'real';
  * 自動判定（auto）の項目は CheckoutItem の no と対応する
  */
 export const CHECKOUT_MANUAL: { no: number; label: string; by: CheckoutBy }[] = [
-  { no: 1, label: '補助ボンベの圧と流量計（酸素 5 MPa 以上）', by: 'real' },
+  { no: 1, label: '補助ボンベの圧と流量計（画面では酸素ボンベの残圧だけ。亜酸化窒素は実機で）', by: 'auto' },
   { no: 2, label: '酸素供給圧低下時の亜酸化窒素の遮断とアラーム', by: 'real' },
   { no: 3, label: '医療ガス配管設備からのガス供給圧と余剰ガス排除装置の吸引', by: 'auto' },
   { no: 4, label: '気化器（画面では 2 連インターロック。内容量・注入栓・においは実機で）', by: 'self' },
@@ -83,6 +85,11 @@ export function runCheckout(t: CheckoutTarget, set: AnesthesiaSettings): Checkou
   const remaining = absorberRemaining(t.circuit);
   const fmt1 = (v: number) => v.toFixed(1);
   const items: CheckoutItem[] = [
+    {
+      id: 'cylinder', no: 1, label: `酸素ボンベの残圧（${K.cylinderLowMPa.value} MPa 以上）`,
+      ok: t.cylinderPressureMPa >= K.cylinderLowMPa.value,
+      detail: `残圧 ${fmt1(t.cylinderPressureMPa)} MPa（${K.cylinderLowMPa.value} MPa 未満は交換）`,
+    },
     {
       id: 'assembly', no: 7, label: '患者接続口を塞いでテスト圧をかけられる', ok: !open,
       detail: open ? '回路が外れていて患者接続口を塞げません。接続を確かめてください'
