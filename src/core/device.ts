@@ -35,6 +35,11 @@ export interface DeviceModule<State, Settings> {
   step(patient: PatientState, state: State, settings: Settings, dtMs: number): State;
   effects(patient: PatientState, state: State, settings: Settings): DeviceEffects;
   alarms(patient: PatientState, state: State, settings: Settings): Alarm[];
+  /**
+   * 注入できるトラブル（名前 → 内部状態の切り替え）。画面のスイッチとシナリオの timeline が使う。
+   * 名前は manifest の faults と一致させる（`setDeviceFault` が知らない名前を拒否する）
+   */
+  faults?: Record<string, { is(state: State): boolean; set(state: State, on: boolean): State }>;
 }
 
 export interface Alarm {

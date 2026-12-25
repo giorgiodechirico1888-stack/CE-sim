@@ -1,0 +1,36 @@
+{
+  "id": "anesthesia-absorber-exhausted",
+  "version": "0.1.0",
+  "title": "低流量麻酔中の CO2 再呼吸：吸収剤の枯渇に気づき、新鮮ガス流量で対処する",
+  "status": "draft",
+  "roles": ["CE"],
+  "requires": { "devices": ["anesthesia", "monitor"] },
+  "seed": 20261225,
+  "initialPatient": "adult-normal",
+  "initialDeviceSettings": {
+    "anesthesia": { "mode": "VC_CMV", "vtMl": 500, "rrPerMin": 12, "peepCmH2O": 5, "freshGasFlowLpm": 1, "freshGasO2Pct": 50, "sevofluranePct": 2 }
+  },
+  "objectives": [
+    "吸気 CO2 の数値の上昇（実機ではカプノグラムの基線の持ち上がりとして見える）が CO2 の再呼吸を意味することを説明する",
+    "低流量でガスを再呼吸すること自体は正常で、異常なのは吸収剤を通った後も CO2 が戻ってくることだと区別する",
+    "CO2 吸収剤が使えない状態では、新鮮ガス流量を上げて再呼吸を減らす（本来の対処は吸収剤の交換）"
+  ],
+  "timeline": [
+    { "atS": 60, "action": "device.fault", "target": "anesthesia.absorber", "value": true }
+  ],
+  "checklist": [
+    { "id": "ack-fico2", "event": "device.alarm.ack:anesthesia.FICO2_HIGH", "deadlineS": 60, "points": 2, "why": "吸気 CO2 の上昇は CO2 の再呼吸を示す。まず認知してから原因を考える" },
+    { "id": "ack-etco2", "event": "device.alarm.ack:monitor.ETCO2_HIGH", "deadlineS": 60, "points": 2, "why": "再呼吸を放置すると PaCO2 が上がる。モニタ側の変化にも気づく" },
+    { "id": "raise-flow", "event": "device.setting.change:anesthesia.freshGasFlowLpm>=6", "points": 4, "why": "新鮮ガス流量を上げるほど再呼吸は減る。このモデルでは分時換気量（500 mL × 12 回 = 6 L/min）以上でほぼ 0 になるが、吸収剤を持たない回路について教科書は分時換気量の 2〜3 倍を求めており（『TEXT 麻酔・蘇生学 改訂4版』PDF p.217）、実機ではもっと流す。いずれも応急処置で、本来の対処は吸収剤の交換" }
+  ],
+  "reflection": {
+    "beforeResults": [
+      "吸気 CO2 が上がった原因として、何を考えましたか（吸収剤のほかに考えられるものも挙げてください）？",
+      "自分の対応にどの程度自信がありますか？（1–5）"
+    ],
+    "afterResults": [
+      "SpO2 は最後まで正常のままでしたが、それはなぜですか？",
+      "新鮮ガス流量を上げたことで、ほかに変わることはありますか？"
+    ]
+  }
+}

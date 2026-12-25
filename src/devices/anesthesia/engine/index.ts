@@ -1,7 +1,7 @@
 import type { Alarm, DeviceModule } from '../../../core/device';
 import { PHYSIOLOGY } from '../../../core/patient/params';
 import ventilator, { minuteStats, type VentState } from '../../ventilator/engine';
-import { initCircuit, inspiredCo2MmHg, physiologyFio2, stepCircuit, type CircuitState } from './circuit';
+import { absorberRemaining, exhaustAbsorber, initCircuit, inspiredCo2MmHg, physiologyFio2, replaceAbsorber, stepCircuit, type CircuitState } from './circuit';
 import { ANES as K } from './params';
 import { aplFullyClosed, isMachineMode, setPeakPressureCmH2O, openVaporizer, toVentSettings, validateAnesthesiaSettings, type AnesthesiaSettings } from './adapter';
 import { initAgent, macOf, stepAgent, type AgentState } from './vaporizer';
@@ -51,6 +51,21 @@ export interface AnesthesiaFaults {
 }
 
 export const NO_FAULTS: AnesthesiaFaults = { o2SupplyFailed: false, o2SensorFailed: false, circuitLeak: false, exhaustBlocked: false };
+
+/**
+ * 名前で注入できるトラブル（段階 6d-3）。manifest.json の faults と同じ名前にする。
+ * 回路外れは人工呼吸器エンジンの状態、CO2 吸収剤は回路の状態なので、`faults` だけでは足りずここでまとめる
+ */
+// shortcut: absorber は「使い切った状態／新品」の 2 値で、途中まで使った缶に戻せない。
+// 自然に枯れた場合も is が true になり、直すと新品交換になる。吸収剤の交換を学生の操作として扱う 6e で分ける
+export const ANESTHESIA_FAULTS: NonNullable<DeviceModule<AnesthesiaState, AnesthesiaSettings>['faults']> = {
+  disconnect: { is: (s) => s.vent.circuitOpen, set: (s, on) => ({ ...s, vent: { ...s.vent, circuitOpen: on } }) },
+  absorber: { is: (s) => absorberRemaining(s.circuit) <= 0, set: (s, on) => ({ ...s, circuit: on ? exhaustAbsorber(s.circuit) : replaceAbsorber(s.circuit) }) },
+  o2supply: { is: (s) => s.faults.o2SupplyFailed, set: (s, on) => ({ ...s, faults: { ...s.faults, o2SupplyFailed: on } }) },
+  o2sensor: { is: (s) => s.faults.o2SensorFailed, set: (s, on) => ({ ...s, faults: { ...s.faults, o2SensorFailed: on } }) },
+  leak: { is: (s) => s.faults.circuitLeak, set: (s, on) => ({ ...s, faults: { ...s.faults, circuitLeak: on } }) },
+  exhaust: { is: (s) => s.faults.exhaustBlocked, set: (s, on) => ({ ...s, faults: { ...s.faults, exhaustBlocked: on } }) },
+};
 
 /**
  * 回路の出口が塞がっているか。余剰ガス排除の閉塞と、用手換気・自発呼吸で APL 弁を閉め切ることは同じこと
@@ -140,6 +155,8 @@ const anesthesia: DeviceModule<AnesthesiaState, AnesthesiaSettings> = {
   }),
 
   validate: validateAnesthesiaSettings,
+
+  faults: ANESTHESIA_FAULTS,
 
   onSettingsChange: (s, prev, next) => ({
     ...s,

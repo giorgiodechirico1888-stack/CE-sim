@@ -46,6 +46,18 @@ describe('採点（ards-peep-titration）', () => {
     expect(() => { checkChecklist([{ ...base, deadlineS: 3 }]); }).toThrow('deadlineS');
     expect(() => { checkChecklist([{ ...base, recoveredBy: 'x' }]); }).toThrow('recoveredBy');
   });
+
+  it('つないでいない機器を指す採点項目は拒否する（段階 6d-3）', () => {
+    const item = (event: string) => [{ id: 'a', event, points: 1, why: '' }];
+    const devices = ['anesthesia', 'monitor'];
+    expect(() => { checkChecklist(item('device.alarm.ack:ventilator.APNEA'), devices); }).toThrow('ventilator');
+    expect(() => { checkChecklist(item('device.setting.change:ventilator.peepCmH2O>=8'), devices); }).toThrow('ventilator');
+    expect(() => { checkChecklist(item('device.alarm.ack:anesthesia.FICO2_HIGH'), devices); }).not.toThrow();
+    // 患者の値は機器以外の項目も指せる
+    expect(() => { checkChecklist(item('patient.vital.sample:gasExchange.spo2Pct<90'), devices); }).not.toThrow();
+    // 機器の一覧を渡さないときは今までどおり
+    expect(() => { checkChecklist(item('device.alarm.ack:ventilator.APNEA')); }).not.toThrow();
+  });
 });
 
 it('CSV: 引用符・改行・カンマを含む文でも列が崩れない', () => {
