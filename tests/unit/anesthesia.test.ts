@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { createPatient } from '../../src/core/patient/presets';
 import { PHYSIOLOGY } from '../../src/core/patient/params';
 import { targets } from '../../src/core/patient/physiology';
-import { attach, prepare, setDeviceSettings, setDeviceState, tick, type Simulation } from '../../src/core/simulation';
+import { attach, prepare, setDeviceFault, setDeviceSettings, setDeviceState, tick, type Simulation } from '../../src/core/simulation';
 import anesthesia, {
-  ANES, DEFAULT_ANESTHESIA_SETTINGS as DEF, absorberRemaining, exhaustAbsorber, initCircuit, inspiredCo2MmHg, macAtAge, openVaporizer, inspPhaseS, pauseS, physiologyFio2, replaceAbsorber, stepCircuit, toVentSettings,
+  ANESTHESIA_FAULTS, ANES, DEFAULT_ANESTHESIA_SETTINGS as DEF, absorberRemaining, exhaustAbsorber, initCircuit, inspiredCo2MmHg, macAtAge, openVaporizer, inspPhaseS, pauseS, physiologyFio2, replaceAbsorber, stepCircuit, toVentSettings,
   validateAnesthesiaSettings, type AnesthesiaSettings, type AnesthesiaState,
 } from '../../src/devices/anesthesia/engine';
 import monitor, { DEFAULT_MONITOR_SETTINGS } from '../../src/devices/monitor/engine';
@@ -811,5 +811,24 @@ describe('圧のトラブル（段階 6d-2）', () => {
       return { back: back(sim), pip: pip(sim), gas: sim.patient.gasExchange };
     };
     expect(once()).toEqual(once());
+  });
+});
+
+describe('名前でのトラブル注入（段階 6d-3）', () => {
+  it('manifest の faults とエンジンのトラブル名が一致する', () => {
+    expect(Object.keys(ANESTHESIA_FAULTS).sort()).toEqual([...anesManifest.faults].sort());
+  });
+
+  it('どの名前でも起こして直せる。知らない名前とつながっていない機器は例外', () => {
+    for (const name of Object.keys(ANESTHESIA_FAULTS)) {
+      const sim = start();
+      const f = ANESTHESIA_FAULTS[name];
+      expect(f?.is(anesState(sim)), name).toBe(false);
+      const on = setDeviceFault(sim, 'anesthesia', name, true);
+      expect(f?.is(anesState(on)), name).toBe(true);
+      expect(f?.is(anesState(setDeviceFault(on, 'anesthesia', name, false))), name).toBe(false);
+    }
+    expect(() => setDeviceFault(start(), 'anesthesia', 'noSuchFault', true)).toThrow('無いトラブル');
+    expect(() => setDeviceFault(start(), 'ventilator', 'leak', true)).toThrow('接続されていない');
   });
 });

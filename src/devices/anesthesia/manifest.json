@@ -10,6 +10,7 @@
   "writes": ["respiratory.pawCmH2O", "respiratory.flowLps", "respiratory.volumeAboveFrcMl", "respiratory.autoPeepCmH2O", "gasExchange.fio2", "gasExchange.etco2MmHg", "gasExchange.anesthetic"],
   "exclusiveGroup": "airway",
   "internalStepMs": 1,
+  "faults": ["disconnect", "absorber", "o2supply", "o2sensor", "leak", "exhaust"],
   "alarms": [
     { "code": "PAW_HIGH", "priority": "high", "source": "人工呼吸器エンジンの圧上限（設定 Pmax）。Atlan の警報条件は未確認" },
     { "code": "APNEA", "priority": "high", "source": "最後の呼吸開始から設定時間を超えたら。Atlan は発生遅延と中→高の格上げがあるが未実装（MR-027）" },

@@ -20,12 +20,18 @@ export function parseCondition(text: string): Condition {
   return { type: type as EventType, subject, value: Number(value), ...(op ? { op } : {}) };
 }
 
-/** 対応していない指定は実行前に拒否する */
-export function checkChecklist(items: ChecklistItem[]): void {
+/**
+ * 対応していない指定は実行前に拒否する。
+ * devices を渡すと、つながっていない機器を指す式（アラームの確認・設定の変更）も拒否する。
+ * 患者の値（patient.vital.sample）は gasExchange.spo2Pct のような機器以外の項目も指せるので対象にしない
+ */
+export function checkChecklist(items: ChecklistItem[], devices?: string[]): void {
   for (const i of items) {
     const c = parseCondition(i.event);
     if (i.recoveredBy !== undefined) throw new Error(`checklist ${i.id}: recoveredBy は未対応`);
     if (i.deadlineS !== undefined && c.type !== 'device.alarm.ack') throw new Error(`checklist ${i.id}: deadlineS はアラームの確認だけに使える`);
+    const dev = c.subject.split('.')[0] ?? '';
+    if (devices && c.type !== 'patient.vital.sample' && !devices.includes(dev)) throw new Error(`checklist ${i.id}: 機器 ${dev} がつながっていない`);
   }
 }
 

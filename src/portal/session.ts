@@ -3,7 +3,7 @@ import { TICK_MS } from '../core/clock/clock';
 import { createPatient } from '../core/patient/presets';
 import type { PatientState } from '../core/patient/types';
 import { startScenario, stepScenario, type ScenarioRun, type TimelineEvent } from '../core/scenario/runner';
-import { attach, prepare, setDeviceSettings, tick, type DeviceSlot, type Simulation } from '../core/simulation';
+import { attach, prepare, setDeviceFault, setDeviceSettings, tick, type DeviceSlot, type Simulation } from '../core/simulation';
 
 /**
  * 1 つの共通患者を複数の機器パネルで共有する。実時間との同期はここだけで行う（エンジンには時刻を渡さない）。
@@ -65,6 +65,18 @@ export class Session {
     for (const [key, from, to] of changes(before, this.slot(id).settings)) this.bus?.publish('device.setting.change', this.sim.tMs, { device: id, key, from, to });
   }
 
+  /**
+   * 機器のトラブルを起こす・直す（画面のスイッチとシナリオの timeline の共通の入口）。
+   * 注入は必ず学習ログに残す。残さないと、採点も振り返りも「ログに無い介入」の結果を見ることになる
+   * （工学レビュー 2026-12-25）。知らないトラブル名はここで例外になる
+   */
+  injectFault(device: string, fault: string, on: boolean, source: 'manual' | 'timeline'): void {
+    this.sim = setDeviceFault(this.sim, device, fault, on);
+    this.bus?.publish('scenario.trigger', this.sim.tMs, { action: 'device.fault', device, fault, on, source });
+    // シナリオが仕掛けたトラブルは画面に書かない。書くと「これまでの出来事」に答えが出て、
+    // 原因を読む課題が成り立たない（医学レビュー 2026-12-25）。記録には残るので後から再現できる
+  }
+
   note(text: string): void {
     this.notes = [{ tMs: this.sim.tMs, text }, ...this.notes].slice(0, MAX_NOTES);
   }
@@ -81,8 +93,10 @@ export class Session {
   /** 患者を入れ替えて最初から始める。settings に無い機器は今の設定のまま。実行中のシナリオは終わる */
   restart(presetId: string, opts: { change?: (p: PatientState) => PatientState; settings?: Record<string, unknown>; timeline?: TimelineEvent[] } = {}): void {
     const patient = (opts.change ?? ((p) => p))(createPatient(presetId));
-    // 検査に通らなければここで例外になり、今の状態を変えない
-    const scenario = opts.timeline ? startScenario(opts.timeline) : null;
+    // 検査に通らなければここで例外になり、今の状態を変えない。
+    // つながっている機器の注入できるトラブル名を渡して、知らない名前を開始前に拒否する
+    const knownFaults = Object.fromEntries(this.sim.devices.map((d) => [d.module.id, Object.keys(d.module.faults ?? {})]));
+    const scenario = opts.timeline ? startScenario(opts.timeline, knownFaults) : null;
     const next = prepare(patient, this.sim.devices.map((d) => attach(d.module, patient, opts.settings?.[d.module.id] ?? d.settings)));
     for (const p of this.panels) p.beforeRestart?.();
     this.sim = next;
@@ -104,6 +118,7 @@ export class Session {
           const r = stepScenario(this.scenario, this.sim.patient, this.sim.tMs);
           this.scenario = r.run;
           if (r.patient !== this.sim.patient) this.sim = { ...this.sim, patient: r.patient };
+          for (const f of r.faults) this.injectFault(f.device, f.fault, f.on, 'timeline');
         }
         const { sim, events } = tick(this.sim);
         this.sim = sim;
