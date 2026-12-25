@@ -373,8 +373,9 @@ describe('段階 6b のレビューで足した検査', () => {
   });
 
   it('自発呼吸モードでは APL 弁を変えても換気が変わらない（効果を表していない）', () => {
+    // 閉め切り（上端 70）は段階 6d-2 で回路に圧が溜まるようになったので、その手前どうしで比べる
     const vte = (aplCmH2O: number) => anesState(run(startWith({ mode: 'SPON', aplCmH2O }), 60)).vent.last?.VTe;
-    expect(vte(5)).toBe(vte(70));
+    expect(vte(5)).toBe(vte(65));
   });
 
   it('APL 弁は範囲の端まで受け付け、外れた値と刻み違反は拒否する', () => {
@@ -679,5 +680,136 @@ describe('吸収剤の枯渇と機器のトラブル（段階 6d）', () => {
     const r = absorberRemaining(anesState(sim).circuit);
     expect(r).toBeGreaterThanOrEqual(0);
     expect(r).toBeLessThanOrEqual(1);
+  });
+});
+
+/** 段階 6d-2: 圧のトラブル（リーク・余剰ガス排除の閉塞・APL 弁の全閉） */
+describe('圧のトラブル（段階 6d-2）', () => {
+  const inject = (sim: Simulation, change: (s: AnesthesiaState) => AnesthesiaState) =>
+    setDeviceState<AnesthesiaState>(sim, 'anesthesia', change);
+  const fault = (sim: Simulation, f: Partial<AnesthesiaState['faults']>) => inject(sim, (s) => ({ ...s, faults: { ...s.faults, ...f } }));
+  const back = (sim: Simulation) => anesState(sim).backPressureCmH2O;
+  const pip = (sim: Simulation) => anesState(sim).vent.last?.PIP ?? 0;
+
+  it('余剰ガス排除が詰まると回路に圧が溜まり、気道内圧が上がって持続的上昇のアラームが出る', () => {
+    const base = run(start(), 60);
+    expect(back(base)).toBe(0);
+    expect(codes(base)).not.toContain('PAW_SUSTAINED');
+    const blocked = run(fault(base, { exhaustBlocked: true }), 60);
+    expect(back(blocked)).toBeGreaterThan(ANES.sustainedPawMarginCmH2O.value);
+    expect(pip(blocked)).toBeGreaterThan(pip(base) + 10);
+    expect(codes(blocked)).toContain('PAW_SUSTAINED');
+  });
+
+  it('詰まりを直すと溜まった圧が抜け、アラームも消える', () => {
+    const blocked = run(fault(run(start(), 60), { exhaustBlocked: true }), 60);
+    const fixed = run(fault(blocked, { exhaustBlocked: false }), 30);
+    expect(back(fixed)).toBeLessThan(0.5);
+    expect(codes(fixed)).not.toContain('PAW_SUSTAINED');
+  });
+
+  it('用手換気で APL 弁を閉め切ると回路に圧が溜まる（開けていれば溜まらない）', () => {
+    const closed = run(start({ mode: 'MAN', aplCmH2O: 70 }), 60);
+    const open = run(start({ mode: 'MAN', aplCmH2O: 5 }), 60);
+    expect(back(closed)).toBeGreaterThan(ANES.sustainedPawMarginCmH2O.value);
+    expect(codes(closed)).toContain('PAW_SUSTAINED');
+    expect(back(open)).toBe(0);
+    expect(codes(open)).not.toContain('PAW_SUSTAINED');
+  });
+
+  it('自発呼吸でも APL 弁を閉め切ると圧が溜まる（吐いたガスの逃げ場が無い）', () => {
+    const sim = run(start({ mode: 'SPON', aplCmH2O: 70 }), 60);
+    expect(back(sim)).toBeGreaterThan(ANES.sustainedPawMarginCmH2O.value);
+  });
+
+  it('圧は圧力リリーフバルブの開放圧で頭打ちになり、開いたことをアラームで知らせる', () => {
+    // 新鮮ガスを最大で流したまま出口を塞ぐ、いちばん速く上がる条件
+    const sim = run(fault(start({ freshGasFlowLpm: 15 }), { exhaustBlocked: true }), 120);
+    // 頭打ちは機器がこの呼吸でかける圧を含めて効く（VC-CMV では設定 PEEP）
+    expect(back(sim) + DEF.peepCmH2O).toBeCloseTo(ANES.reliefPressureCmH2O.value, 6);
+    expect(codes(sim)).toContain('PRESSURE_RELIEF');
+  }, 60_000);
+
+  it('リークがあると一回換気量と分時換気量が落ちる', () => {
+    const base = run(start(), 60);
+    const leaky = run(fault(base, { circuitLeak: true }), 60);
+    const vte = (sim: Simulation) => anesState(sim).vent.last?.VTe ?? 0;
+    expect(vte(leaky)).toBeLessThan(vte(base) * 0.8);
+    expect(minuteStats(anesState(leaky).vent).MV).toBeLessThan(minuteStats(anesState(base).vent).MV * 0.8);
+    // 送ったぶんが戻ってこない（吸気より呼気が小さい）
+    const last = anesState(leaky).vent.last;
+    expect(last?.VTe ?? 0).toBeLessThan(last?.VTi ?? 0);
+    // 実機と同じく、リークそのものではなく換気量の低下として気づく
+    expect(codes(base)).not.toContain('MV_LOW');
+    expect(codes(leaky)).toContain('MV_LOW');
+  });
+
+  it('リークを直すと一回換気量が戻る', () => {
+    const leaky = run(fault(run(start(), 60), { circuitLeak: true }), 60);
+    const fixed = run(fault(leaky, { circuitLeak: false }), 60);
+    expect(anesState(fixed).vent.last?.VTe ?? 0).toBeGreaterThan((anesState(leaky).vent.last?.VTe ?? 0) * 1.2);
+  });
+
+  it('正規の設定では圧のアラームを出さない', () => {
+    for (const s of [{}, { mode: 'MAN' as const, aplCmH2O: 5 }, { mode: 'SPON' as const }, { mode: 'PC_CMV' as const, peepCmH2O: 15, pinspCmH2O: 30 }]) {
+      const c = codes(run(start(s), 60));
+      expect(c, JSON.stringify(s)).not.toContain('PAW_SUSTAINED');
+      expect(c, JSON.stringify(s)).not.toContain('PRESSURE_RELIEF');
+    }
+  });
+
+  it('回路を外している間は患者が酸素を消費しないので、回路の酸素は新鮮ガスの設定に近づく', () => {
+    const base = run(start({ freshGasFlowLpm: 1, freshGasO2Pct: 50 }), 600);
+    expect(anesState(base).circuit.fo2).toBeLessThan(0.45);
+    const open = run(inject(base, (s) => ({ ...s, vent: { ...s.vent, circuitOpen: true } })), 600);
+    expect(anesState(open).circuit.fo2).toBeGreaterThan(anesState(base).circuit.fo2 + 0.05);
+    expect(anesState(open).circuit.fo2).toBeLessThanOrEqual(0.5);
+  }, 60_000);
+
+  // 大気に開いている回路は圧を保持できない（工学・医学レビュー 2026-12-25）
+  it('回路が外れている間は、出口が塞がっていても圧が溜まらない', () => {
+    const open = inject(run(start(), 60), (s) => ({ ...s, vent: { ...s.vent, circuitOpen: true } }));
+    const sim = run(fault(open, { exhaustBlocked: true }), 120);
+    expect(back(sim)).toBe(0);
+    expect(codes(sim)).not.toContain('PAW_SUSTAINED');
+    expect(codes(sim)).toContain('PEEP_LOW');
+  });
+
+  // 漏れている回路は塞いでも圧が上がりきらない（釣り合ったところで止まる）
+  it('リークがあると、出口が塞がってもリリーフ圧まで上がらずに釣り合う', () => {
+    const both = run(fault(run(start(), 30), { exhaustBlocked: true, circuitLeak: true }), 300);
+    expect(back(both)).toBeGreaterThan(0);
+    expect(back(both)).toBeLessThan(ANES.reliefPressureCmH2O.value / 2);
+    expect(codes(both)).not.toContain('PRESSURE_RELIEF');
+  }, 60_000);
+
+  // 気道内圧上限 Pmax は吸気を打ち切るだけで、溜まった圧そのものは止められない
+  it('溜まった圧が気道内圧上限を超えると、上限のアラームも出て換気量が落ちる', () => {
+    const sim = run(fault(start(), { exhaustBlocked: true }), 120);
+    expect(back(sim)).toBeGreaterThan(DEF.pmaxCmH2O);
+    expect(codes(sim)).toContain('PAW_HIGH');
+    expect(minuteStats(anesState(sim).vent).MV).toBeLessThan(1);
+  }, 60_000);
+
+  it('新鮮ガスが酸素消費量に足りなければ、塞がっていても圧は上がらない', () => {
+    const sim = run(fault(start({ freshGasFlowLpm: 0 }), { exhaustBlocked: true }), 120);
+    expect(back(sim)).toBe(0);
+  }, 60_000);
+
+  it('新鮮ガスが酸素消費量に足りないと外気が入り、外気導入のアラームが出る', () => {
+    const low = run(start({ freshGasFlowLpm: 0, freshGasO2Pct: 100 }), 120);
+    expect(anesState(low).circuit.entrainedLpm).toBeGreaterThan(0);
+    expect(codes(low)).toContain('ROOM_AIR_ENTRAINMENT');
+    // 室内気に引かれて回路の酸素濃度が純酸素より下がる
+    expect(anesState(low).circuit.fo2).toBeLessThan(0.95);
+    expect(codes(run(start({ freshGasFlowLpm: 2 }), 120))).not.toContain('ROOM_AIR_ENTRAINMENT');
+  }, 60_000);
+
+  it('同じトラブルを同じ時刻に起こせば同じ結果になる（決定論）', () => {
+    const once = () => {
+      const sim = run(fault(run(start(), 30), { exhaustBlocked: true, circuitLeak: true }), 60);
+      return { back: back(sim), pip: pip(sim), gas: sim.patient.gasExchange };
+    };
+    expect(once()).toEqual(once());
   });
 });
