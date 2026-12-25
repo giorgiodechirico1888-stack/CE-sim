@@ -7,6 +7,7 @@ import { aplFullyClosed, isMachineMode, setPeakPressureCmH2O, openVaporizer, toV
 import { initAgent, macOf, stepAgent, type AgentState } from './vaporizer';
 
 export * from './adapter';
+export * from './checkout';
 export * from './circuit';
 export * from './vaporizer';
 export { ANES, ANES_RANGES } from './params';
@@ -17,9 +18,10 @@ export { ANES, ANES_RANGES } from './params';
  * 回路のガス収支と換気の制御だけ。換気の力学は人工呼吸器エンジンに設定を写して任せる（Atlan はピストン式で
  * 新鮮ガスが一回換気量に乗らないので、この共有が実機側からも支持される）。
  *
- * 段階 6d-2 まで: 画面・用手換気（MAN/SPON）・O2 フラッシュ・O2 センサーの表示・気化器と麻酔薬（MAC）・
- * CO2 吸収剤の枯渇・回路外れ・酸素供給の途絶・O2 センサーの故障・回路のリーク・余剰ガス排除の閉塞・APL 弁の全閉。
- * 無いもの: シナリオからのトラブル注入（6d-3）、始業点検（6e）、
+ * 段階 6e まで: 画面・用手換気（MAN/SPON）・O2 フラッシュ・O2 センサーの表示・気化器と麻酔薬（MAC）・
+ * CO2 吸収剤の枯渇・回路外れ・酸素供給の途絶・O2 センサーの故障・回路のリーク・余剰ガス排除の閉塞・APL 弁の全閉・
+ * シナリオからのトラブル注入（6d-3）・始業点検（6e）。
+ * 無いもの: 酸素ボンベ・緊急時の酸素供給（Add. O2）・O2 吸入（Aux. O2）（MR-036）、
  * アラームの発生遅延・格上げ・ラッチ（Phase 3c と共通の別 PR）。
  */
 export interface AnesthesiaState {

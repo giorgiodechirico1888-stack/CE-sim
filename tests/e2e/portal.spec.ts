@@ -708,3 +708,29 @@ test('麻酔器のシナリオ: timeline が吸収剤を枯らし、新鮮ガス
   await page.getByRole('button', { name: '提出して結果を見る' }).click();
   await expect(page.locator('#debrief h3').first()).toHaveText('結果: 8 / 8 点');
 });
+
+test('麻酔器: 始業点検でリークと O2 センサーの故障が見つかる（段階 6e）', async ({ page }) => {
+  await page.goto('/');
+  await page.getByLabel('気道の機器（同時に 1 台）').selectOption('anesthesia');
+  await page.locator('#anes-checkout > summary').click();
+  const result = page.locator('#anes-checkout-result');
+  await page.locator('#anes-checkout-run').click();
+  await expect(result).toContainText('自動判定はすべて合格しました');
+  await expect(result).toContainText('自分で確かめる項目の残り 7 件');
+  await expect(result).toContainText('圧低下 0.0 cmH2O');
+
+  // 自分で確かめる項目にチェックを入れると残りが減る
+  await page.locator('#anes-checkout-1').check();
+  await page.locator('#anes-checkout-run').click();
+  await expect(result).toContainText('自分で確かめる項目の残り 6 件');
+
+  // アラームを出さない O2 センサーの故障も、始業点検なら見つかる
+  await page.getByText('トラブルを起こす（教員用）').click();
+  await page.getByRole('button', { name: '回路にリークを作る' }).click();
+  await page.getByRole('button', { name: 'O2 センサーを故障させる' }).click();
+  await page.locator('#anes-checkout-run').click();
+  await expect(result).toContainText('不合格 2 件');
+  await expect(result.locator('li.error')).toHaveCount(2);
+  await expect(result).toContainText('リークテスト');
+  await expect(result).toContainText('酸素濃度計の較正');
+});
