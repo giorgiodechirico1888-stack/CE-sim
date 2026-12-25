@@ -22,6 +22,7 @@ export interface DeviceManifest {
   writes: string[];
   exclusiveGroup?: string;
   alarms?: { code: string }[];
+  settings?: string[];
   faults?: string[];
 }
 export interface DeviceRegistryEntry { id: string; manifest: string; enabled: boolean; order: number }
@@ -129,6 +130,12 @@ export function validateRegistries(input: {
       for (const { type, subject } of sc.checklist.map((c) => parseCondition(c.event))) {
         const [dev = '', code] = subject.split('.');
         if (type === 'device.alarm.ack' && !enabled.get(dev)?.alarms?.some((a) => a.code === code)) errors.push(`scenario ${s.id}: checklist のアラーム ${subject} が機器の manifest に無い`);
+        // 設定キーの綴り違いは「一致しない」としか見えず、avoid 項目では黙って満点になる
+        const settings = enabled.get(dev)?.settings;
+        const key = subject.slice(dev.length + 1);
+        if (type === 'device.setting.change' && settings && !settings.some((k) => key === k || key.startsWith(`${k}.`))) {
+          errors.push(`scenario ${s.id}: checklist の設定 ${subject} が機器 ${dev} の settings に無い（綴り違い？）`);
+        }
         // 患者の値にも ventilator.pplatCmH2O のような機器名つきの項目がある。
         // その機器を使わないシナリオで書くと、イベントが来ないので黙って未達成になる（工学レビュー 2026-12-25）
         if (type === 'patient.vital.sample' && enabled.has(dev) && !sc.requires.devices.includes(dev)) errors.push(`scenario ${s.id}: checklist の ${subject} は requires.devices に無い機器の値`);

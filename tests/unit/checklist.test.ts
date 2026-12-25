@@ -40,6 +40,16 @@ describe('採点（ards-peep-titration）', () => {
     expect(of([ev('device.setting.change', 1, { device: 'ventilator', key: 'fio2Pct', to: 60 })])).toEqual(['na', 'miss', 'hit', 3, 6]);
   });
 
+  it('バイタルの項目名の綴り違いは、満点に化ける前に止める（書籍検証 第13回）', () => {
+    const base = { id: 'a', points: 3, why: '', kind: 'avoid' as const };
+    expect(() => { checkChecklist([{ ...base, event: 'patient.vital.sample:ventilator.pplatCmH2O>30' }]); }).not.toThrow();
+    // O を数字の 0 に。綴り違いは「一致しない」としか見えないので、avoid 項目では黙って満点になっていた
+    expect(() => { checkChecklist([{ ...base, event: 'patient.vital.sample:ventilator.pplatCmH20>30' }]); }).toThrow('綴り違い');
+    // 綴りが正しくても、その演習の記録に無い機器の項目なら実行時に止める（麻酔器の条件を人工呼吸器の演習で使った等）
+    const other = [{ ...base, event: 'patient.vital.sample:anesthesia.pplatCmH2O>30' }];
+    expect(() => assess(other, [peep(8), pplat(20)])).toThrow('学習ログ');
+  });
+
   it('読めない条件と未対応の指定は拒否する', () => {
     for (const bad of ['device.alarm.ack', 'device.alarm.ack:SPO2_LOW',  'device.alarm.ack:monitor.SPO2_LOW>3', 'device.setting.change:ventilator.peepCmH2O', 'session.start:a.x>1', 'patient.vital.sample:a.x>b']) expect(() => parseCondition(bad), bad).toThrow('読めない');
     const base = { id: 'a', event: 'patient.vital.sample:a.x>1', points: 1, why: '' };

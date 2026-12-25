@@ -35,6 +35,11 @@
         }
       }
     },
+    "settings": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "学習ログに device.setting.change として残る設定キー。入れ子は先頭のキーだけでよい（例: limits）。採点の条件の綴りをこれと照合する"
+    },
     "specStatus": { "enum": ["spec_verified", "edu_model", "unverified_placeholder"], "description": "機器モデル全体の仕様区分（最も弱い構成要素に合わせる）" },
     "origin": { "type": "string", "description": "移植元リポジトリとコミット" },
     "disclaimer": { "type": "string" }

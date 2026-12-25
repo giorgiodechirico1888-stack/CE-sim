@@ -28,6 +28,7 @@
     { "code": "FIO2_HIGH", "priority": "info", "source": "vent-sim computeAlarms" },
     { "code": "PEEP_HIGH", "priority": "info", "source": "vent-sim computeAlarms" }
   ],
+  "settings": ["mode", "vcBy", "flowLpm", "vtMl", "wave", "pinspCmH2O", "psCmH2O", "rrPerMin", "tiS", "eipS", "peepCmH2O", "fio2Pct", "triggerLpm", "riseS", "esensPct", "plimCmH2O", "ploCmH2O", "mvHiLpm", "mvLoLpm", "fHiPerMin", "apneaS"],
   "specStatus": "edu_model",
   "origin": "vent-sim@main (#17)",
   "disclaimer": "教育用モデル。実機の挙動・数値を保証しない。"

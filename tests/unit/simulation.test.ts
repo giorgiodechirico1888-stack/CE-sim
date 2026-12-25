@@ -112,8 +112,10 @@ describe('人工呼吸器 × 共通患者モデルの結合', () => {
       return [before, opened, back].map((x) => ({ spo2: x.patient.gasExchange.spo2Pct, shunt: x.patient.respiratory.shuntFraction }));
     };
     const [a0, a30, aBack] = open('adult-ards-moderate'), [n0, n30] = open('adult-normal');
-    expect(a0?.spo2).toBeCloseTo(89.7, 1); // 値は docs/mr-018-proposal.md の試算（PEEP 5・FiO2 50%）
-    expect(a30?.spo2).toBeCloseTo(82.3, 1);
+    // 値は docs/mr-018-proposal.md の試算（PEEP 5・FiO2 50%）。
+    // 2026-12-24 の書籍照合で O2 含量の係数を 1.39／0.0031 にしたため、89.7→90.2・82.3→83.1 に上がった
+    expect(a0?.spo2).toBeCloseTo(90.2, 1);
+    expect(a30?.spo2).toBeCloseTo(83.1, 1);
     expect(a30?.shunt).toBeCloseTo(0.5, 6); // 0.35 + 5 × 0.03
     expect(aBack?.shunt).toBeCloseTo(0.35, 6);
     expect(open('adult-ards-moderate', 12)[1]?.shunt).toBeCloseTo(0.5, 6); // 設定 PEEP によらず 0 として扱う

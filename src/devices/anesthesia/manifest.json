@@ -23,6 +23,7 @@
     { "code": "ROOM_AIR_ENTRAINMENT", "priority": "medium", "source": "新鮮ガスが酸素消費量に足りず、回路モデルが室内気を引き込んでいる。実機の「外気導入有効」（中優先度、原因は患者を換気するガスの不足）に対応する（『Atlan A350 取扱説明書』PDF p.255）。実機は換気バッグの残量で判定する（MR-036）" },
     { "code": "O2_SUPPLY_LOW", "priority": "high", "source": "実機の「O2 配管供給低下」「O2 投与なし」（いずれも高優先度）に対応する。O2 が使えなくなるとガスミキサーが空気で代替する（『Atlan A350 取扱説明書』PDF p.251）。酸素ボンベ・緊急時の酸素供給は未実装" }
   ],
+  "settings": ["mode", "vtMl", "rrPerMin", "ieRatio", "inspPausePct", "pinspCmH2O", "peepCmH2O", "pmaxCmH2O", "freshGasFlowLpm", "freshGasO2Pct", "mvLoLpm", "apneaS", "fio2LoPct", "bagStrength", "aplCmH2O", "o2Flush", "sevofluranePct", "desfluranePct"],
   "specStatus": "unverified_placeholder",
   "origin": "atlan-sim@d86fd3f（回路モデルの考え方。コードは CE-sim 向けに書き直し）",
   "disclaimer": "教育用モデル。実機の挙動・数値を保証しない。"

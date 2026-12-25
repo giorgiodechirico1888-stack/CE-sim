@@ -46,7 +46,7 @@ export const VENT = {
   peepLowMarginCmH2O: p(3, 'cmH2O', 'unverified_placeholder', 'PEEP 圧低下の判定幅'),
   leakMinVtiMl: p(300, 'mL', 'unverified_placeholder', 'リーク判定に使う直近 4 呼吸の VTi 合計の下限'),
   leakRatio: p(0.85, '-', 'unverified_placeholder', 'VTe/VTi がこれ未満でリーク'),
-  pplatWarnCmH2O: p(30, 'cmH2O', 'edu_model', '圧損傷注意（プラトー圧）'),
+  pplatWarnCmH2O: p(30, 'cmH2O', 'spec_verified', '圧損傷注意（プラトー圧）。『ICU実践ハンドブック』印刷433 表3 6)「吸気プラトー圧 ≤30cmH2O」（書籍検証 第13回）'),
   drivingPressureWarnCmH2O: p(15, 'cmH2O', 'edu_model', '圧損傷注意（駆動圧）'),
   fio2WarnPct: p(60, '%', 'edu_model', '酸素中毒注意'),
   peepWarnCmH2O: p(20, 'cmH2O', 'edu_model', '高 PEEP 注意'),

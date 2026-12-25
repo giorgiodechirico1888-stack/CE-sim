@@ -7,7 +7,8 @@
 export function makeVentSimGas(init) {
   const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
   const PT={
-    normal:{name:"正常肺",Ri:8,Re:8,C:50,s0:.05,smin:.04},
+    // CE-sim: 正常肺の s0/smin を教科書に合わせて下げた（書籍検証 第13回）。移植元 vent-sim も同じ値にする必要がある
+    normal:{name:"正常肺",Ri:8,Re:8,C:50,s0:.025,smin:.02},
     ards:{name:"ARDS",Ri:10,Re:10,C:25,s0:.35,smin:.10},
   };
   const P={type:init.type,hco3:24,rec:0,stiff:false,sec:false,derec:0,sh:0,dx:null,rm:0,speed:1};
@@ -41,10 +42,11 @@ export function makeVentSimGas(init) {
     const PaCO2=clamp(.863*200/VA,15,150);
     const PAO2=Math.max(20,fio2()/100*713-gas.PaCO2/.8);
     const s=shunt();
-    const Cc=1.34*HB*sat(PAO2)+.003*PAO2;
+    // CE-sim: 酸素結合能・溶解係数を教科書の 1.39／0.0031 に合わせた（書籍検証 第13回）
+    const Cc=1.39*HB*sat(PAO2)+.0031*PAO2;
     const Ca=Cc-5*s/(1-s);
     let lo=5,hi=Math.max(PAO2,30);
-    for(let k=0;k<40;k++){const mid=(lo+hi)/2;(1.34*HB*sat(mid)+.003*mid<Ca)?lo=mid:hi=mid;}
+    for(let k=0;k<40;k++){const mid=(lo+hi)/2;(1.39*HB*sat(mid)+.0031*mid<Ca)?lo=mid:hi=mid;}
     const PaO2=(lo+hi)/2;
     const Pmean=last?last.Pmean:8;
     const SpO2g=sat(gas.PaO2)*100;

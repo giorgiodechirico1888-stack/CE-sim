@@ -11,6 +11,17 @@ export interface Assessment { results: CheckResult[]; score: number; max: number
 
 interface Condition { type: EventType; subject: string; op?: string; value: number }
 
+/**
+ * patient.vital.sample の values に入るキーの一覧。正本は src/portal/main.ts の vitals()。
+ * subject を綴り間違えると、どのイベントにも一致せず avoid 項目が黙って満点になるので、実行前にここで照合する。
+ */
+export const VITAL_SUBJECTS = [
+  'circulation.hrBpm', 'circulation.sbpMmHg', 'circulation.dbpMmHg',
+  'gasExchange.spo2Pct', 'gasExchange.etco2MmHg', 'gasExchange.paco2MmHg',
+  'ventilator.pplatCmH2O', 'anesthesia.pplatCmH2O',
+] as const;
+export type VitalSubject = (typeof VITAL_SUBJECTS)[number];
+
 /** 例: device.alarm.ack:monitor.SPO2_LOW / device.setting.change:ventilator.peepCmH2O>=8 / patient.vital.sample:ventilator.pplatCmH2O>30 */
 export function parseCondition(text: string): Condition {
   const m = /^(device\.alarm\.ack|device\.setting\.change|patient\.vital\.sample):([\w.]+)(?:(>=|<=|>|<)(-?\d+(?:\.\d+)?))?$/.exec(text);
@@ -30,6 +41,10 @@ export function checkChecklist(items: ChecklistItem[], devices?: string[]): void
     const c = parseCondition(i.event);
     if (i.recoveredBy !== undefined) throw new Error(`checklist ${i.id}: recoveredBy は未対応`);
     if (i.deadlineS !== undefined && c.type !== 'device.alarm.ack') throw new Error(`checklist ${i.id}: deadlineS はアラームの確認だけに使える`);
+    // 綴り違いは「一致しない」としか見えず、avoid 項目では満点に化ける。先に止める
+    if (c.type === 'patient.vital.sample' && !(VITAL_SUBJECTS as readonly string[]).includes(c.subject)) {
+      throw new Error(`checklist ${i.id}: patient.vital.sample の ${c.subject} は記録される項目に無い（綴り違い？ 使えるのは ${VITAL_SUBJECTS.join(' / ')}）`);
+    }
     const dev = c.subject.split('.')[0] ?? '';
     if (devices && c.type !== 'patient.vital.sample' && !devices.includes(dev)) throw new Error(`checklist ${i.id}: 機器 ${dev} がつながっていない`);
   }
@@ -48,8 +63,14 @@ function matches(c: Condition, e: LearningEvent): boolean {
 
 export function assess(items: ChecklistItem[], events: LearningEvent[]): Assessment {
   checkChecklist(items);
+  const sampled = events.filter((e) => e.eventType === 'patient.vital.sample');
   const results = items.map((i): CheckResult => {
     const c = parseCondition(i.event), kind = i.kind ?? 'do', found = events.filter((e) => matches(c, e));
+    // 記録に一度も現れないキーは、採点の条件の綴り違い。黙って hit にせず止める
+    if (c.type === 'patient.vital.sample' && sampled.length > 0
+      && !sampled.some((e) => Object.prototype.hasOwnProperty.call((e.payload.values ?? {}) as object, c.subject))) {
+      throw new Error(`採点の条件 ${i.event}: ${c.subject} が学習ログのどのサンプルにも無い（綴り違い？）`);
+    }
     let status: CheckResult['status'];
     if (c.type === 'device.alarm.ack') {
       const raised = events.find((e) => e.eventType === 'device.alarm.raise' && `${String(e.payload.device)}.${String(e.payload.code)}` === c.subject);
