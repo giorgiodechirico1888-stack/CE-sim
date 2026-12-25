@@ -35,6 +35,10 @@ export const ANES = {
   circuitReleaseTauS: p(1, 's', 'unverified_placeholder', '閉塞が解けたあと回路に溜まった圧が抜ける時定数。出典は無い（MR-037）'),
   sustainedPawMarginCmH2O: p(5, 'cmH2O', 'unverified_placeholder', '回路に溜まった圧がこの値を超えたら「気道内圧持続的上昇」とする。実機にも同名のアラーム（高優先度、原因に余剰ガス排出システムの不良）がある（『Atlan A350 取扱説明書』PDF p.256）。閾値に出典は無い（MR-037、要専門家確認）'),
   leakConductanceLpsPerCmH2O: p(0.015, 'L/s/cmH2O', 'unverified_placeholder', '注入するリークの大きさ（気道内圧 1 cmH2O あたり漏れる流量）。人工呼吸器エンジンが患者側のリークに使う導管と同じ扱いで、回路のどこで漏れるかは区別しない。vent-sim のリーク患者の値（0.009）を参考にした教育用の仮値で、出典は無い（MR-037、要専門家確認）。既定の設定（VT 500 mL）では呼気一回換気量が 3 分の 1 ほどに落ち、分時換気量が既定の下限 3 L/min を割る「大きなリーク」の大きさにしてある'),
+  // 酸素ボンベと O2 流量計（段階 6e-2）
+  cylinderFullMPa: p(14.7, 'MPa', 'spec_verified', '酸素ボンベの充填圧。『麻酔器の始業点検』（日本麻酔科学会、2022 年 10 月改訂第 6 版）PDF p.6（14710 kPa）。使用とともに直線的に下がる'),
+  cylinderLowMPa: p(5, 'MPa', 'spec_verified', 'これを下回る酸素ボンベは交換する（同 PDF p.2・p.6。5000 kPa 未満）。始業点検の合否と「O2 ボンベ残量わずか」のアラームに使う'),
+  cylinderCapacityL: p(500, 'L', 'unverified_placeholder', '充填圧での酸素ボンベの内容量（大気圧に直した体積）。3.4 L 容器を想定した概算で、出典は無い（MR-040、要専門家確認）。新鮮ガス 2 L/min なら 250 分もつ'),
   // 始業点検（段階 6e）。手順と値は『麻酔器の始業点検』（日本麻酔科学会、2022 年 10 月改訂第 6 版）PDF p.4 の
   // 「患者呼吸回路、麻酔器内配管のリークテスト」A 一般的方法から。Atlan の自動リークテストは
   // リーク・システムコンプライアンス・システム抵抗を測るが（『Atlan A350 取扱説明書』PDF p.110）、合否の値は未確認
@@ -78,4 +82,5 @@ export const ANES_RANGES = {
   sevofluranePct: [0, 8, 'セボフルラン気化器の濃度調節ダイアル（『気化器取扱説明書』PDF p.151 の出力濃度図が 8 Vol% まで）'],
   desfluranePct: [0, 18, 'デスフルラン気化器の濃度調節ダイアル 2〜18 Vol%（『気化器(デスフルラン)取扱説明書』PDF p.16・p.100）。0 は気化器オフ'],
   fio2LoPct: [21, 100, '吸入酸素濃度の下限アラームの設定範囲（未確認の仮値。下限は室内気の 21%）'],
+  o2FlowLpm: [0, 10, 'O2 流量計（O2 吸入 Aux. O2 と緊急時 O2 供給 Add. O2 に共通。『Atlan A350 取扱説明書』PDF p.34）の範囲。実機の目盛は未確認の仮値（MR-040）'],
 } as const satisfies Record<string, [min: number, max: number, source: string]>;
