@@ -669,3 +669,42 @@ test('麻酔器: シナリオの実行中は気道の機器を変えられない
   await page.getByRole('button', { name: 'シナリオを終了' }).click();
   await expect(page.getByLabel('気道の機器（同時に 1 台）')).toBeEnabled();
 });
+
+test('麻酔器のシナリオ: timeline が吸収剤を枯らし、新鮮ガス流量を上げて完走すると満点になる（段階 6d-3）', async ({ page }) => {
+  // 模擬時間で 10 分ぶん進める
+  test.setTimeout(120_000);
+  await page.clock.install();
+  await page.goto('/');
+  await page.getByLabel('気道の機器（同時に 1 台）').selectOption('anesthesia');
+  await page.getByLabel(/教員モード/).check(); // 未承認（draft）のシナリオ
+  await page.locator('#scenario-select').selectOption('anesthesia-absorber-exhausted');
+  await page.getByRole('button', { name: 'シナリオを開始' }).click();
+  await expect(page.locator('#scenario-status')).toContainText('実行中: 低流量麻酔中の CO2 再呼吸');
+
+  const alarms = page.locator('#anes-alarms'), monAlarms = page.locator('#mon-alarms');
+  await page.getByText('すべての設定とアラーム設定').click();
+  await expect(page.getByLabel('新鮮ガス流量 [L/min]')).toHaveValue('1'); // シナリオの初期設定
+  await advance(page, 55_000);
+  await expect(alarms).toHaveText('アラームなし');
+
+  // 60 秒で timeline が吸収剤を枯らす（学習ログに残る）。
+  // 確認の期限（60 秒）に間に合わせるため、出たらすぐ確認する
+  const ackWhenRaised = async (list: typeof alarms, text: string, button: string) => {
+    for (let i = 0; i < 12 && !(await list.textContent())?.includes(text); i++) await advance(page, 30_000);
+    await expect(list).toContainText(text);
+    await page.getByRole('button', { name: button }).click();
+  };
+  await ackWhenRaised(alarms, '吸気 CO2 上昇', '麻酔器のアラームを確認');
+  await ackWhenRaised(monAlarms, 'EtCO2 上限', 'モニタのアラームを確認');
+
+  // 新鮮ガス流量を分時換気量（6 L/min）以上に上げると再呼吸が止まる
+  await page.getByLabel('新鮮ガス流量 [L/min]').fill('6');
+  await page.getByRole('button', { name: '設定を適用', exact: true }).click();
+  await advance(page, 240_000);
+  await expect(alarms).not.toContainText('吸気 CO2 上昇');
+
+  await page.getByRole('button', { name: 'シナリオを終了' }).click();
+  for (const t of await page.locator('#debrief textarea').all()) await t.fill('CO2 の再呼吸');
+  await page.getByRole('button', { name: '提出して結果を見る' }).click();
+  await expect(page.locator('#debrief h3').first()).toHaveText('結果: 8 / 8 点');
+});

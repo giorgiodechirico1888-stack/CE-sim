@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "ce-sim/device-manifest/0.1.0",
+  "$id": "ce-sim/device-manifest/0.2.0",
   "title": "DeviceManifest (DRAFT)",
   "type": "object",
   "required": ["id", "name", "version", "status", "category", "entry", "reads", "writes", "specStatus"],
@@ -18,6 +18,11 @@
     "writes": { "type": "array", "items": { "type": "string" }, "description": "effects として書くパス。書き込み権表と照合" },
     "exclusiveGroup": { "type": "string", "description": "同時に 1 台だけ有効なグループ（例: airway）" },
     "internalStepMs": { "type": "number", "exclusiveMinimum": 0, "description": "機器内部のサブステップ（例: ventilator 1 ms）" },
+    "faults": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "注入できるトラブルの名前（画面のスイッチとシナリオの timeline の device.fault が使う）。DeviceModule.faults のキーと一致させる"
+    },
     "alarms": {
       "type": "array",
       "items": {

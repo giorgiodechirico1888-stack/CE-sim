@@ -140,3 +140,15 @@ export function setDeviceSettings<T>(sim: Simulation, id: string, change: (s: T)
 export function setDeviceState<S>(sim: Simulation, id: string, change: (s: S) => S): Simulation {
   return { ...sim, devices: sim.devices.map((d) => (d.module.id === id ? { ...d, state: change(d.state as S) } : d)) };
 }
+
+/**
+ * 名前でトラブルを注入する（信頼境界）。つながっていない機器や、その機器に無いトラブル名は
+ * 黙って無視せず例外にする。画面のスイッチとシナリオの timeline の両方がここを通る
+ */
+export function setDeviceFault(sim: Simulation, id: string, fault: string, on: boolean): Simulation {
+  const d = sim.devices.find((x) => x.module.id === id);
+  if (!d) throw new Error(`機器 ${id} が接続されていない`);
+  const f = d.module.faults?.[fault];
+  if (!f) throw new Error(`${id} に無いトラブル: ${fault}（使えるのは ${Object.keys(d.module.faults ?? {}).join('・') || 'なし'}）`);
+  return setDeviceState(sim, id, (s) => f.set(s, on));
+}

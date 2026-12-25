@@ -73,7 +73,7 @@ export function mountScenarioPanel(root: HTMLElement, session: Session, scenario
     void (async () => {
       const runs = await store.events(anonId).then((es) => new Set(es.map((e) => e.sessionId)).size, () => 0);
       try {
-        checkChecklist(sc.checklist);
+        checkChecklist(sc.checklist, session.sim.devices.map((d) => d.module.id));
         // 前の操作が残らないよう、全機器を既定の設定にシナリオの指定を重ねて始める
         const settings = Object.fromEntries(Object.entries(defaults).map(([id, d]) => {
           const own = sc.initialDeviceSettings?.[id] ?? {}, unknown = Object.keys(own).filter((k) => !(k in d));

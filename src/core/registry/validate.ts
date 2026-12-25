@@ -23,6 +23,7 @@ export interface DeviceManifest {
   exclusiveGroup?: string;
   alarms?: { code: string }[];
   settings?: string[];
+  faults?: string[];
 }
 export interface DeviceRegistryEntry { id: string; manifest: string; enabled: boolean; order: number }
 export interface ScenarioRegistryEntry { id: string; file: string; requires: string[]; status: string }
@@ -122,8 +123,10 @@ export function validateRegistries(input: {
       }
     }
     try {
-      startScenario(sc.timeline); // 実行時と同じ検査
-      checkChecklist(sc.checklist);
+      // 実行時と同じ検査。timeline のトラブル名とチェックリストの機器は、このシナリオが要求する機器のものに限る
+      const faults = Object.fromEntries(sc.requires.devices.filter((d) => enabled.has(d)).map((d) => [d, enabled.get(d)?.faults ?? []]));
+      startScenario(sc.timeline, faults);
+      checkChecklist(sc.checklist, sc.requires.devices);
       for (const { type, subject } of sc.checklist.map((c) => parseCondition(c.event))) {
         const [dev = '', code] = subject.split('.');
         if (type === 'device.alarm.ack' && !enabled.get(dev)?.alarms?.some((a) => a.code === code)) errors.push(`scenario ${s.id}: checklist のアラーム ${subject} が機器の manifest に無い`);
@@ -133,6 +136,9 @@ export function validateRegistries(input: {
         if (type === 'device.setting.change' && settings && !settings.some((k) => key === k || key.startsWith(`${k}.`))) {
           errors.push(`scenario ${s.id}: checklist の設定 ${subject} が機器 ${dev} の settings に無い（綴り違い？）`);
         }
+        // 患者の値にも ventilator.pplatCmH2O のような機器名つきの項目がある。
+        // その機器を使わないシナリオで書くと、イベントが来ないので黙って未達成になる（工学レビュー 2026-12-25）
+        if (type === 'patient.vital.sample' && enabled.has(dev) && !sc.requires.devices.includes(dev)) errors.push(`scenario ${s.id}: checklist の ${subject} は requires.devices に無い機器の値`);
       }
     } catch (e) {
       errors.push(`scenario ${s.id}: ${e instanceof Error ? e.message : String(e)}`);

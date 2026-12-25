@@ -1,12 +1,11 @@
 import { PATIENT_PRESETS } from '../../../core/patient/presets';
-import { setDeviceState } from '../../../core/simulation';
 import type { PatientState } from '../../../core/patient/types';
 import { dial } from '../../../portal/dial';
 import type { Session } from '../../../portal/session';
 import { ackButton, alarmClass, alarmKey, alarmList as makeAlarmList, drawAlarms, el, fmt, fmtNear, update, waveCanvas } from '../../../portal/widgets';
 import { minuteStats } from '../../ventilator/engine';
 import {
-  AGENTS, ANES, ANES_RANGES, absorberRemaining, bagPressureCmH2O, exhaustAbsorber, inspiredCo2MmHg, isMachineMode, manualPinspCmH2O, replaceAbsorber,
+  AGENTS, ANES, ANES_RANGES, ANESTHESIA_FAULTS, absorberRemaining, bagPressureCmH2O, inspiredCo2MmHg, isMachineMode, manualPinspCmH2O,
   type AnesthesiaMode, type AnesthesiaSettings, type AnesthesiaState, type BagStrength,
 } from '../engine';
 
@@ -53,40 +52,17 @@ const NUMERIC_CODES: Record<string, string[]> = {
   '吸気 CO2 FiCO2': ['FICO2_HIGH'],
 };
 /**
- * 注入できるトラブル（段階 6d）。設定ではなく機器の内部状態を切り替える（人工呼吸器の回路開放と同じ作り）。
+ * 注入できるトラブル（段階 6d）の表示名。切り替える中身はエンジンの ANESTHESIA_FAULTS が持ち、
+ * シナリオの timeline からの注入（段階 6d-3）と同じ入口（setDeviceFault）を通る。
  * 教員が演示で起こすためのもので、実機の操作ではない。
  */
-const TROUBLES: { id: string; on: string; off: string; is: (s: AnesthesiaState) => boolean; toggle: (s: AnesthesiaState, on: boolean) => AnesthesiaState }[] = [
-  {
-    id: 'disconnect', on: '回路を外す', off: '回路をつなぐ',
-    is: (s) => s.vent.circuitOpen,
-    toggle: (s, on) => ({ ...s, vent: { ...s.vent, circuitOpen: on } }),
-  },
-  {
-    id: 'absorber', on: 'CO2 吸収剤を使い切らせる', off: 'CO2 吸収剤を新品に替える',
-    is: (s) => absorberRemaining(s.circuit) <= 0,
-    toggle: (s, on) => ({ ...s, circuit: on ? exhaustAbsorber(s.circuit) : replaceAbsorber(s.circuit) }),
-  },
-  {
-    id: 'o2supply', on: '酸素の供給を止める', off: '酸素の供給を戻す',
-    is: (s) => s.faults.o2SupplyFailed,
-    toggle: (s, on) => ({ ...s, faults: { ...s.faults, o2SupplyFailed: on } }),
-  },
-  {
-    id: 'o2sensor', on: 'O2 センサーを故障させる', off: 'O2 センサーを直す',
-    is: (s) => s.faults.o2SensorFailed,
-    toggle: (s, on) => ({ ...s, faults: { ...s.faults, o2SensorFailed: on } }),
-  },
-  {
-    id: 'leak', on: '回路にリークを作る', off: '回路のリークを直す',
-    is: (s) => s.faults.circuitLeak,
-    toggle: (s, on) => ({ ...s, faults: { ...s.faults, circuitLeak: on } }),
-  },
-  {
-    id: 'exhaust', on: '余剰ガス排除を詰まらせる', off: '余剰ガス排除の詰まりを直す',
-    is: (s) => s.faults.exhaustBlocked,
-    toggle: (s, on) => ({ ...s, faults: { ...s.faults, exhaustBlocked: on } }),
-  },
+const TROUBLES: { id: string; on: string; off: string }[] = [
+  { id: 'disconnect', on: '回路を外す', off: '回路をつなぐ' },
+  { id: 'absorber', on: 'CO2 吸収剤を使い切らせる', off: 'CO2 吸収剤を新品に替える' },
+  { id: 'o2supply', on: '酸素の供給を止める', off: '酸素の供給を戻す' },
+  { id: 'o2sensor', on: 'O2 センサーを故障させる', off: 'O2 センサーを直す' },
+  { id: 'leak', on: '回路にリークを作る', off: '回路のリークを直す' },
+  { id: 'exhaust', on: '余剰ガス排除を詰まらせる', off: '余剰ガス排除の詰まりを直す' },
 ];
 const shortLabel = (label: string) => label.replace(/ ?\[.*$/, '').replace(/（.*$/, '');
 const unitOf = (label: string) => /\[(.*?)\]/.exec(label)?.[1] ?? '';
@@ -182,20 +158,20 @@ export function mountAnesthesiaPanel(root: HTMLElement, session: Session, patien
   for (const ev of ['pointerup', 'pointerleave', 'keyup', 'blur'] as const) flushBtn.addEventListener(ev, () => { setFlush(false); });
 
   // ---- トラブルの注入（段階 6d。教員の演示用で、実機の操作ではない）----
+  const isOn = (id: string) => ANESTHESIA_FAULTS[id]?.is(st()) ?? false;
   const troubleBtns = TROUBLES.map((t) => {
     const b = el('button', { type: 'button', id: `anes-trouble-${t.id}` });
     b.addEventListener('click', () => {
-      const on = !t.is(st());
-      session.sim = setDeviceState<AnesthesiaState>(session.sim, 'anesthesia', (s) => t.toggle(s, on));
+      const on = !isOn(t.id);
+      session.injectFault('anesthesia', t.id, on, 'manual');
       session.note(`トラブル: ${on ? t.on : t.off}`);
       drawTroubles();
     });
     return [t, b] as const;
   });
   const drawTroubles = () => {
-    const s = st();
     for (const [t, b] of troubleBtns) {
-      const on = t.is(s);
+      const on = isOn(t.id);
       b.textContent = on ? t.off : t.on;
       b.setAttribute('aria-pressed', String(on));
       b.classList.toggle('pending', on);
@@ -289,7 +265,7 @@ export function mountAnesthesiaPanel(root: HTMLElement, session: Session, patien
       el('div', { className: 'vent-keys hard-keys' }, flushBtn)),
     errorBox, form, troubleBox,
     el('details', {}, el('summary', { textContent: '麻酔器の表示についての注意' }),
-      el('p', { className: 'note', textContent: '教育用モデルの計算値です。回路は 1 つの混合槽とみなした近似で、設定範囲・回路容積・バッグを押す強さ・酸素フラッシュの流量・O2 センサーの応答の速さは、いずれも専門家の確認待ちです（docs/medical-review.md MR-025・MR-028〜MR-030）。始業点検はまだありません。「CO2 吸収剤の残り」は実機に無い教育用の表示です。実機では吸収剤の変色と缶の発熱で気づきますが、どちらも表していません。O2 センサーの故障は、この教材ではわざとアラームを出しません（実機は O2 測定の異常を技術アラームで知らせます）。酸素の供給が途絶えたときは空気に切り替わりますが、空気の供給も断たれた場合、酸素ボンベ、緊急時の酸素供給は表していません。リークは大きさが 1 種類で、漏れる場所（回路・気管チューブのカフ・サンプリング系）を区別しません。リークから外気が混じって回路の酸素濃度や麻酔薬濃度が動くことも表さないので、リーク中の吸入濃度は実際より高めに出ます。余剰ガス排除の閉塞と APL 弁の全閉は、どちらも「回路の出口が塞がる」ことにまとめ、溜まった圧を PEEP と吸気圧に上乗せして表します。回路と肺の気量を厳密に分けていないので、圧の上がる速さは目安です。圧が上がっても、このモデルでは肺が過膨張して死腔が増える効果と静脈還流の低下は平均気道内圧ぶんしか表れず、シャントはむしろ改善する向きに計算されます（酸素化を良く見積もります）。圧力リリーフバルブの開く圧も、閉塞のアラームの閾値も、専門家の確認待ちです（MR-037）。APL 弁は実機と同じく上げるほど閉じ、上端の 70 cmH2O を閉め切りとして扱います（実機にある「開放」位置は表していません）。気道内圧上限 Pmax は吸気を打ち切るだけなので、溜まった圧そのものは止められません（圧が高いまま続くことがあります）。実機の余剰ガス排除には自前の陽圧開放があり、この教材はそれも塞がった想定です。リーク中でも圧規定換気では吸気圧も PEEP も保たれますが、実機はガスの供給量に限りがあるので「吸気圧未達」「一回換気量未達」も出ます。用手換気でバッグが潰れていく手応えも表していません。急速酸素供給を押しても、APL 弁を途中まで絞っただけでは気道内圧は上がりません（実機は加圧されます。MR-030）。回路の圧が動いている間は、プラトー圧などの測定値が繰り返し無効になって消えます。溜まった圧で気道内圧が上限 Pmax を超え続けると、すべての呼吸が打ち切られて換気されなくなりますが、回路はつながったままなので EtCO2 は直前の値で止まり、無呼吸のアラームも鳴りません。リークのときの EtCO2 は、この教材では PaCO2 と一緒に上がりますが、実際の患者では死腔のぶん薄まって下がることが多く、EtCO2 だけでリークの有無は判断できません（『臨床麻酔科学書』PDF p.294）。酸素を濃く流していればリークで換気量が 3 分の 1 になっても SpO2 は下がりません（これは実際どおりで、SpO2 が正常なことはリークを否定しません）。回路内圧が上がったときに表していない重大なこと: 静脈還流と心拍出量の低下（表示の血圧は下限 40 mmHg で止まります）、気胸・縦隔気腫・皮下気腫などの圧外傷、頭蓋内圧の上昇、過膨張によるコンプライアンスの低下。実際の患者では数十秒で循環が破綻し、肺が不可逆的に傷みます。CO2 吸収剤の容量・破過の進み方・吸気 CO2 と気道内圧下限のアラームの閾値は、いずれも出典が無く専門家の確認待ちです（MR-034）。吸気 CO2 が上がってもモニタのカプノグラムの基線は持ち上がりません（数値の EtCO2 と吸気 CO2 で見てください）。患者の体内の CO2 貯蔵を表していないので、吸収剤が枯れたときの吸気 CO2 と PaCO2 は、実際より速く上がって、実際より低いところで頭打ちになります。回路に CO2 が溜まっても表示の吸入酸素濃度はそのぶん薄まりません。MAC は年齢で補正した呼気終末濃度の倍数で、鎮静の深さを直接示す指標ではありません（麻酔深度モニタはありません）。麻酔薬が血圧を下げる大きさ・圧受容器反射の減弱・自発呼吸の抑制の係数も専門家の確認待ちです（MR-022・MR-023・MR-031）。麻酔薬の取り込みは 1 区画の近似なので、長時間の麻酔での深さの頭打ちと覚醒の遅れ（脂肪への蓄積）は表しません。濃く吸わせても自発呼吸は止まりません。気化器を別の薬に替えると前の薬は瞬時に消えます（実機は数分かけて洗い出します）。吸入麻酔薬濃度のアラームはまだありません。' })),
+      el('p', { className: 'note', textContent: '教育用モデルの計算値です。回路は 1 つの混合槽とみなした近似で、設定範囲・回路容積・バッグを押す強さ・酸素フラッシュの流量・O2 センサーの応答の速さは、いずれも専門家の確認待ちです（docs/medical-review.md MR-025・MR-028〜MR-030）。始業点検はまだありません。「CO2 吸収剤の残り」は実機に無い教育用の表示です。実機では吸収剤の変色と缶の発熱で気づきますが、どちらも表していません。O2 センサーの故障は、この教材ではわざとアラームを出しません（実機は O2 測定の異常を技術アラームで知らせます）。酸素の供給が途絶えたときは空気に切り替わりますが、空気の供給も断たれた場合、酸素ボンベ、緊急時の酸素供給は表していません。リークは大きさが 1 種類で、漏れる場所（回路・気管チューブのカフ・サンプリング系）を区別しません。リークから外気が混じって回路の酸素濃度や麻酔薬濃度が動くことも表さないので、リーク中の吸入濃度は実際より高めに出ます。余剰ガス排除の閉塞と APL 弁の全閉は、どちらも「回路の出口が塞がる」ことにまとめ、溜まった圧を PEEP と吸気圧に上乗せして表します。回路と肺の気量を厳密に分けていないので、圧の上がる速さは目安です。圧が上がっても、このモデルでは肺が過膨張して死腔が増える効果と静脈還流の低下は平均気道内圧ぶんしか表れず、シャントはむしろ改善する向きに計算されます（酸素化を良く見積もります）。圧力リリーフバルブの開く圧も、閉塞のアラームの閾値も、専門家の確認待ちです（MR-037）。APL 弁は実機と同じく上げるほど閉じ、上端の 70 cmH2O を閉め切りとして扱います（実機にある「開放」位置は表していません）。気道内圧上限 Pmax は吸気を打ち切るだけなので、溜まった圧そのものは止められません（圧が高いまま続くことがあります）。実機の余剰ガス排除には自前の陽圧開放があり、この教材はそれも塞がった想定です。リーク中でも圧規定換気では吸気圧も PEEP も保たれますが、実機はガスの供給量に限りがあるので「吸気圧未達」「一回換気量未達」も出ます。用手換気でバッグが潰れていく手応えも表していません。急速酸素供給を押しても、APL 弁を途中まで絞っただけでは気道内圧は上がりません（実機は加圧されます。MR-030）。回路の圧が動いている間は、プラトー圧などの測定値が繰り返し無効になって消えます。溜まった圧で気道内圧が上限 Pmax を超え続けると、すべての呼吸が打ち切られて換気されなくなりますが、回路はつながったままなので EtCO2 は直前の値で止まり、無呼吸のアラームも鳴りません。リークのときの EtCO2 は、この教材では PaCO2 と一緒に上がりますが、実際の患者では死腔のぶん薄まって下がることが多く、EtCO2 だけでリークの有無は判断できません（『臨床麻酔科学書』PDF p.294）。酸素を濃く流していればリークで換気量が 3 分の 1 になっても SpO2 は下がりません（これは実際どおりで、SpO2 が正常なことはリークを否定しません）。回路内圧が上がったときに表していない重大なこと: 静脈還流と心拍出量の低下（表示の血圧は下限 40 mmHg で止まります）、気胸・縦隔気腫・皮下気腫などの圧外傷、頭蓋内圧の上昇、過膨張によるコンプライアンスの低下。実際の患者では数十秒で循環が破綻し、肺が不可逆的に傷みます。CO2 吸収剤の容量・破過の進み方・吸気 CO2 と気道内圧下限のアラームの閾値は、いずれも出典が無く専門家の確認待ちです（MR-034）。トラブルの注入やシナリオで吸収剤を使い切らせると、残りが一瞬で 0 % に跳びます（実機は数時間かけて消耗し、破過も段階的です）。この教材が表すのは容量の使い切りだけで、乾燥したソーダライムが麻酔薬と反応して一酸化炭素や熱を出す危険は別のことで、表していません。吸気 CO2 が上がってもモニタのカプノグラムの基線は持ち上がりません（数値の EtCO2 と吸気 CO2 で見てください）。患者の体内の CO2 貯蔵を表していないので、吸収剤が枯れたときの吸気 CO2 と PaCO2 は、実際より速く上がって、実際より低いところで頭打ちになります。回路に CO2 が溜まっても表示の吸入酸素濃度はそのぶん薄まりません。MAC は年齢で補正した呼気終末濃度の倍数で、鎮静の深さを直接示す指標ではありません（麻酔深度モニタはありません）。麻酔薬が血圧を下げる大きさ・圧受容器反射の減弱・自発呼吸の抑制の係数も専門家の確認待ちです（MR-022・MR-023・MR-031）。麻酔薬の取り込みは 1 区画の近似なので、長時間の麻酔での深さの頭打ちと覚醒の遅れ（脂肪への蓄積）は表しません。濃く吸わせても自発呼吸は止まりません。気化器を別の薬に替えると前の薬は瞬時に消えます（実機は数分かけて洗い出します）。吸入麻酔薬濃度のアラームはまだありません。' })),
   );
 
   // ---- 患者の条件（気道の機器は同時に 1 台なので、人工呼吸器パネルとは同時に出ない）----
