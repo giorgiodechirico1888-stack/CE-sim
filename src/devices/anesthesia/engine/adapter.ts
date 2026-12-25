@@ -38,6 +38,17 @@ export const bagPressureCmH2O = (b: BagStrength) =>
   ({ weak: ANES.bagWeakCmH2O, mid: ANES.bagMidCmH2O, strong: ANES.bagStrongCmH2O })[b].value;
 /** 用手換気で実際にかかる吸気圧（APL 弁が逃がすので、設定を超えない） */
 export const manualPinspCmH2O = (set: AnesthesiaSettings) => Math.min(bagPressureCmH2O(set.bagStrength), set.aplCmH2O);
+/**
+ * APL 弁を閉め切っているか（段階 6d-2）。実機の目盛は上げるほど閉じ、上端（70 cmH2O）では
+ * ふつうの気道内圧で何も逃げない（『Atlan A350 取扱説明書』PDF p.282 の設定範囲「開放、5〜70 hPa」）。
+ * 教材ではこの上端を実質の全閉として扱い、回路の出口が塞がったものとする
+ */
+export const aplFullyClosed = (set: AnesthesiaSettings) => set.aplCmH2O >= R.aplCmH2O[1];
+
+/** 設定から決まるこの呼吸の最高気道内圧 cmH2O（量規定換気は一回換気量しだいなので PEEP を返す） */
+export const setPeakPressureCmH2O = (set: AnesthesiaSettings) =>
+  set.mode === 'PC_CMV' ? Math.max(set.pinspCmH2O, set.peepCmH2O)
+    : set.mode === 'MAN' ? manualPinspCmH2O(set) : set.mode === 'SPON' ? 0 : set.peepCmH2O;
 
 export interface AnesthesiaSettings {
   mode: AnesthesiaMode;
@@ -95,7 +106,15 @@ export const periodS = (set: AnesthesiaSettings) => 60 / set.rrPerMin;
 export const inspPhaseS = (set: AnesthesiaSettings) => (periodS(set) * set.ieRatio) / (1 + set.ieRatio);
 export const pauseS = (set: AnesthesiaSettings) => inspPhaseS(set) * (set.inspPausePct / 100);
 
-export function toVentSettings(set: AnesthesiaSettings): VentSettings {
+/**
+ * 麻酔器の設定を人工呼吸器エンジンの設定へ写す。
+ * `backPressureCmH2O` は回路に溜まった圧（段階 6d-2）。出口が塞がると呼気で圧が抜けきらないので、
+ * PEEP と吸気圧の両方を同じだけ持ち上げて渡す（駆動圧は変えない）。
+ */
+export function toVentSettings(set: AnesthesiaSettings, backPressureCmH2O = 0): VentSettings {
+  // 1 cmH2O 刻みに丸める。エンジンは設定値を測定値（プラトー圧・total PEEP）の有効性の鍵に使うので、
+  // 毎ティック小数点以下が動くと測定値が消え続ける
+  const back = Math.max(0, Math.round(backPressureCmH2O));
   // 吸気ポーズは器械換気の設定。用手換気・自発呼吸では使わない（エンジンも VC のときしか EIP を入れない）
   const pause = set.mode === 'VC_CMV' ? pauseS(set) : 0;
   const ti = inspPhaseS(set) - pause;
@@ -110,10 +129,10 @@ export function toVentSettings(set: AnesthesiaSettings): VentSettings {
     rrPerMin: set.rrPerMin,
     tiS: ti,
     eipS: pause,
-    pinspCmH2O: set.mode === 'MAN' ? manualPinspCmH2O(set) : set.pinspCmH2O,
+    pinspCmH2O: (set.mode === 'MAN' ? manualPinspCmH2O(set) : set.pinspCmH2O) + back,
     psCmH2O: 0,
     // 用手換気と自発呼吸では、呼気の圧は APL 弁とバッグで決まる。PEEP の設定は器械換気のときだけ使う
-    peepCmH2O: isMachineMode(set.mode) ? set.peepCmH2O : 0,
+    peepCmH2O: (isMachineMode(set.mode) ? set.peepCmH2O : 0) + back,
     // 器械換気（VC/PC-CMV）は時間トリガだけにする（Atlan のトリガ仕様は未確認）。最大値にして患者トリガを無効にする。
     // 自発呼吸モードでは患者の吸気を拾わないと換気を数えられないので、人工呼吸器と同じ感度に戻す
     // （弱い吸気努力・高い気道抵抗では 15 L/min に届かず、呼吸しているのに無呼吸と表示されてしまう）
@@ -159,10 +178,10 @@ export function validateAnesthesiaSettings(set: AnesthesiaSettings): string[] {
   if (pauseS(set) > ANES.maxInspPauseS.value) {
     e.push(`吸気ポーズ ${pauseS(set).toFixed(2)} s が上限 ${ANES.maxInspPauseS.value} s を超える`);
   }
-  // APL に全開（0 cmH2O 付近）を入れるときのための番人。いまの範囲（バッグ 8 以上・APL 5 以上）では起きない
+  // 押す圧が 0 以下になる組み合わせを入れたときの番人。いまの範囲（バッグ 8 以上）では起きない
+  // （APL 0 は全閉で、逃がす先が無いぶん押した圧がそのままかかる）
   if (set.mode === 'MAN' && manualPinspCmH2O(set) <= 0) e.push('用手換気の吸気圧が 0 cmH2O 以下');
-  const peak = set.mode === 'PC_CMV' ? Math.max(set.pinspCmH2O, set.peepCmH2O)
-    : set.mode === 'MAN' ? manualPinspCmH2O(set) : set.mode === 'SPON' ? 0 : set.peepCmH2O;
+  const peak = setPeakPressureCmH2O(set);
   if (peak >= set.pmaxCmH2O) e.push(`吸気圧 ${peak} cmH2O が気道内圧上限 Pmax ${set.pmaxCmH2O} 以上`);
   // 人工呼吸器エンジンの最短吸気時間・最短呼気余裕（VENT.minTiS）に収まること
   // 人工呼吸器エンジンの最短吸気時間・最短呼気余裕。写した設定がこれを外れるとエンジンが黙って丸める

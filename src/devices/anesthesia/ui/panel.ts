@@ -26,8 +26,8 @@ const FIELDS: Field[] = [
   { key: 'inspPausePct', label: '吸気ポーズ [%]', step: 5, show: isMachineMode },
   { key: 'peepCmH2O', label: 'PEEP [cmH2O]', step: 1, show: isMachineMode },
   { key: 'pmaxCmH2O', label: '気道内圧上限 Pmax [cmH2O]', step: 1 },
-  // SPON では押す圧が無く APL は効かないので出さない（絞ると回路内圧が上がる挙動は 6d）
-  { key: 'aplCmH2O', label: 'APL 弁 [cmH2O]', step: 5, show: (m) => m === 'MAN' },
+  // 自発呼吸でも APL 弁は効く（上端まで閉めると吐いたガスの逃げ場が無くなり、回路に圧が溜まる。段階 6d-2）
+  { key: 'aplCmH2O', label: 'APL 弁 [cmH2O]（70 で閉め切り）', step: 5, show: (m) => !isMachineMode(m) },
   { key: 'freshGasFlowLpm', label: '新鮮ガス流量 [L/min]', step: 0.5 },
   { key: 'freshGasO2Pct', label: '新鮮ガス酸素濃度 [%]', step: 5 },
   // 気化器は 2 連インターロックで同時に 1 つしか開けられない（両方 0 より大きいとエラーになる）
@@ -49,7 +49,7 @@ const PRESET_LABELS: Record<string, string> = {
   'adult-normal': '成人・正常肺', 'adult-ards-moderate': '成人・中等症 ARDS', 'adult-copd': '成人・COPD', 'adult-asthma': '成人・喘息',
 };
 const NUMERIC_CODES: Record<string, string[]> = {
-  '最高気道内圧 PIP': ['PAW_HIGH', 'PEEP_LOW'], '分時換気量 MV': ['MV_LOW', 'APNEA'], '吸入酸素濃度 FiO2': ['FIO2_LOW', 'O2_SUPPLY_LOW'],
+  '最高気道内圧 PIP': ['PAW_HIGH', 'PEEP_LOW'], '回路に溜まった圧（教育用）': ['PAW_SUSTAINED', 'PRESSURE_RELIEF'], '分時換気量 MV': ['MV_LOW', 'APNEA'], '吸入酸素濃度 FiO2': ['FIO2_LOW', 'O2_SUPPLY_LOW', 'ROOM_AIR_ENTRAINMENT'],
   '吸気 CO2 FiCO2': ['FICO2_HIGH'],
 };
 /**
@@ -76,6 +76,16 @@ const TROUBLES: { id: string; on: string; off: string; is: (s: AnesthesiaState) 
     id: 'o2sensor', on: 'O2 センサーを故障させる', off: 'O2 センサーを直す',
     is: (s) => s.faults.o2SensorFailed,
     toggle: (s, on) => ({ ...s, faults: { ...s.faults, o2SensorFailed: on } }),
+  },
+  {
+    id: 'leak', on: '回路にリークを作る', off: '回路のリークを直す',
+    is: (s) => s.faults.circuitLeak,
+    toggle: (s, on) => ({ ...s, faults: { ...s.faults, circuitLeak: on } }),
+  },
+  {
+    id: 'exhaust', on: '余剰ガス排除を詰まらせる', off: '余剰ガス排除の詰まりを直す',
+    is: (s) => s.faults.exhaustBlocked,
+    toggle: (s, on) => ({ ...s, faults: { ...s.faults, exhaustBlocked: on } }),
   },
 ];
 const shortLabel = (label: string) => label.replace(/ ?\[.*$/, '').replace(/（.*$/, '');
@@ -279,7 +289,7 @@ export function mountAnesthesiaPanel(root: HTMLElement, session: Session, patien
       el('div', { className: 'vent-keys hard-keys' }, flushBtn)),
     errorBox, form, troubleBox,
     el('details', {}, el('summary', { textContent: '麻酔器の表示についての注意' }),
-      el('p', { className: 'note', textContent: '教育用モデルの計算値です。回路は 1 つの混合槽とみなした近似で、設定範囲・回路容積・バッグを押す強さ・酸素フラッシュの流量・O2 センサーの応答の速さは、いずれも専門家の確認待ちです（docs/medical-review.md MR-025・MR-028〜MR-030）。回路のリークと余剰ガス排除の閉塞、始業点検はまだありません。「CO2 吸収剤の残り」は実機に無い教育用の表示です。実機では吸収剤の変色と缶の発熱で気づきますが、どちらも表していません。O2 センサーの故障は、この教材ではわざとアラームを出しません（実機は O2 測定の異常を技術アラームで知らせます）。酸素の供給が途絶えたときは空気に切り替わりますが、空気の供給も断たれた場合、酸素ボンベ、緊急時の酸素供給は表していません。急速酸素供給を押しても、このモデルでは気道内圧は上がりません（実機は用手換気で APL 弁を絞っていると回路が加圧されます）。自発呼吸では APL 弁の効果を表しません。CO2 吸収剤の容量・破過の進み方・吸気 CO2 と気道内圧下限のアラームの閾値は、いずれも出典が無く専門家の確認待ちです（MR-034）。吸気 CO2 が上がってもモニタのカプノグラムの基線は持ち上がりません（数値の EtCO2 と吸気 CO2 で見てください）。患者の体内の CO2 貯蔵を表していないので、吸収剤が枯れたときの吸気 CO2 と PaCO2 は、実際より速く上がって、実際より低いところで頭打ちになります。回路に CO2 が溜まっても表示の吸入酸素濃度はそのぶん薄まりません。MAC は年齢で補正した呼気終末濃度の倍数で、鎮静の深さを直接示す指標ではありません（麻酔深度モニタはありません）。麻酔薬が血圧を下げる大きさ・圧受容器反射の減弱・自発呼吸の抑制の係数も専門家の確認待ちです（MR-022・MR-023・MR-031）。麻酔薬の取り込みは 1 区画の近似なので、長時間の麻酔での深さの頭打ちと覚醒の遅れ（脂肪への蓄積）は表しません。濃く吸わせても自発呼吸は止まりません。気化器を別の薬に替えると前の薬は瞬時に消えます（実機は数分かけて洗い出します）。吸入麻酔薬濃度のアラームはまだありません。' })),
+      el('p', { className: 'note', textContent: '教育用モデルの計算値です。回路は 1 つの混合槽とみなした近似で、設定範囲・回路容積・バッグを押す強さ・酸素フラッシュの流量・O2 センサーの応答の速さは、いずれも専門家の確認待ちです（docs/medical-review.md MR-025・MR-028〜MR-030）。始業点検はまだありません。「CO2 吸収剤の残り」は実機に無い教育用の表示です。実機では吸収剤の変色と缶の発熱で気づきますが、どちらも表していません。O2 センサーの故障は、この教材ではわざとアラームを出しません（実機は O2 測定の異常を技術アラームで知らせます）。酸素の供給が途絶えたときは空気に切り替わりますが、空気の供給も断たれた場合、酸素ボンベ、緊急時の酸素供給は表していません。リークは大きさが 1 種類で、漏れる場所（回路・気管チューブのカフ・サンプリング系）を区別しません。リークから外気が混じって回路の酸素濃度や麻酔薬濃度が動くことも表さないので、リーク中の吸入濃度は実際より高めに出ます。余剰ガス排除の閉塞と APL 弁の全閉は、どちらも「回路の出口が塞がる」ことにまとめ、溜まった圧を PEEP と吸気圧に上乗せして表します。回路と肺の気量を厳密に分けていないので、圧の上がる速さは目安です。圧が上がっても、このモデルでは肺が過膨張して死腔が増える効果と静脈還流の低下は平均気道内圧ぶんしか表れず、シャントはむしろ改善する向きに計算されます（酸素化を良く見積もります）。圧力リリーフバルブの開く圧も、閉塞のアラームの閾値も、専門家の確認待ちです（MR-037）。APL 弁は実機と同じく上げるほど閉じ、上端の 70 cmH2O を閉め切りとして扱います（実機にある「開放」位置は表していません）。気道内圧上限 Pmax は吸気を打ち切るだけなので、溜まった圧そのものは止められません（圧が高いまま続くことがあります）。実機の余剰ガス排除には自前の陽圧開放があり、この教材はそれも塞がった想定です。リーク中でも圧規定換気では吸気圧も PEEP も保たれますが、実機はガスの供給量に限りがあるので「吸気圧未達」「一回換気量未達」も出ます。用手換気でバッグが潰れていく手応えも表していません。急速酸素供給を押しても、APL 弁を途中まで絞っただけでは気道内圧は上がりません（実機は加圧されます。MR-030）。回路の圧が動いている間は、プラトー圧などの測定値が繰り返し無効になって消えます。溜まった圧で気道内圧が上限 Pmax を超え続けると、すべての呼吸が打ち切られて換気されなくなりますが、回路はつながったままなので EtCO2 は直前の値で止まり、無呼吸のアラームも鳴りません。リークのときの EtCO2 は、この教材では PaCO2 と一緒に上がりますが、実際の患者では死腔のぶん薄まって下がることが多く、EtCO2 だけでリークの有無は判断できません（『臨床麻酔科学書』PDF p.294）。酸素を濃く流していればリークで換気量が 3 分の 1 になっても SpO2 は下がりません（これは実際どおりで、SpO2 が正常なことはリークを否定しません）。回路内圧が上がったときに表していない重大なこと: 静脈還流と心拍出量の低下（表示の血圧は下限 40 mmHg で止まります）、気胸・縦隔気腫・皮下気腫などの圧外傷、頭蓋内圧の上昇、過膨張によるコンプライアンスの低下。実際の患者では数十秒で循環が破綻し、肺が不可逆的に傷みます。CO2 吸収剤の容量・破過の進み方・吸気 CO2 と気道内圧下限のアラームの閾値は、いずれも出典が無く専門家の確認待ちです（MR-034）。吸気 CO2 が上がってもモニタのカプノグラムの基線は持ち上がりません（数値の EtCO2 と吸気 CO2 で見てください）。患者の体内の CO2 貯蔵を表していないので、吸収剤が枯れたときの吸気 CO2 と PaCO2 は、実際より速く上がって、実際より低いところで頭打ちになります。回路に CO2 が溜まっても表示の吸入酸素濃度はそのぶん薄まりません。MAC は年齢で補正した呼気終末濃度の倍数で、鎮静の深さを直接示す指標ではありません（麻酔深度モニタはありません）。麻酔薬が血圧を下げる大きさ・圧受容器反射の減弱・自発呼吸の抑制の係数も専門家の確認待ちです（MR-022・MR-023・MR-031）。麻酔薬の取り込みは 1 区画の近似なので、長時間の麻酔での深さの頭打ちと覚醒の遅れ（脂肪への蓄積）は表しません。濃く吸わせても自発呼吸は止まりません。気化器を別の薬に替えると前の薬は瞬時に消えます（実機は数分かけて洗い出します）。吸入麻酔薬濃度のアラームはまだありません。' })),
   );
 
   // ---- 患者の条件（気道の機器は同時に 1 台なので、人工呼吸器パネルとは同時に出ない）----
@@ -310,6 +320,9 @@ export function mountAnesthesiaPanel(root: HTMLElement, session: Session, patien
       case 'PEEP_LOW': return `直近の呼吸の最高気道内圧 ${fmt(s.vent.circuitOpen ? 0 : s.vent.last?.PIP)} cmH2O が PEEP ＋ ${ANES.peepLowMarginCmH2O.value} cmH2O に届きません。回路の外れ・リーク・新鮮ガス不足を確かめてください`;
       case 'FICO2_HIGH': return `吸気 CO2 ${fmt(inspiredCo2MmHg(s.circuit), 1)} mmHg（上限 ${ANES.fico2HighMmHg.value}）。循環式回路で吸気に CO2 が残るのは CO2 の再呼吸です（低流量でガスを再呼吸すること自体は正常で、異常なのは CO2 が戻ること）。CO2 吸収剤の残りは ${fmt(absorberRemaining(s.circuit) * 100)} %。実機では一方向弁の不良・吸収剤の偏流・サンプリング系の不具合でも起こります（この教材は吸収剤の消耗だけを表します）`;
       case 'O2_SUPPLY_LOW': return '酸素の供給が途絶えています。新鮮ガスは空気になり、急速酸素供給も効きません';
+      case 'PAW_SUSTAINED': return `回路に ${fmt(s.backPressureCmH2O, 1)} cmH2O の圧が溜まったまま抜けません。余剰ガス排除の閉塞、用手換気・自発呼吸での APL 弁の閉め過ぎ、新鮮ガスの流し過ぎを確かめてください。この教材は心拍出量の低下・心停止も、気胸などの圧外傷も表しません。表示が落ち着くのを待たずに原因を外してください`;
+      case 'PRESSURE_RELIEF': return `回路の圧が ${ANES.reliefPressureCmH2O.value} cmH2O に達し、内部の圧力リリーフバルブが開きました。これ以上は上がりませんが、患者には過大な圧がかかっています`;
+      case 'ROOM_AIR_ENTRAINMENT': return `新鮮ガス ${cur.freshGasFlowLpm} L/min では患者を換気するガスが足りず、${fmt(s.circuit.entrainedLpm * 1000)} mL/min の室内気が入っています。回路の酸素濃度が室内気に引かれて下がります`;
       default: return '';
     }
   });
@@ -325,6 +338,7 @@ export function mountAnesthesiaPanel(root: HTMLElement, session: Session, patien
       ['EtCO2', `${fmt(g.etco2MmHg)} mmHg`],
       ['吸気 CO2 FiCO2', `${fmt(inspiredCo2MmHg(s.circuit), 1)} mmHg`],
       ['CO2 吸収剤の残り（教育用）', `${fmt(absorberRemaining(s.circuit) * 100)} %`],
+      ['回路に溜まった圧（教育用）', `${fmt(s.backPressureCmH2O, 1)} cmH2O`],
       ['用手の吸気圧', cur.mode === 'MAN' ? `${manualPinspCmH2O(cur)} cmH2O` : '–'],
       [`吸気麻酔薬濃度 Fi(${AGENTS[s.agent.agent].label})`, `${fmt(s.agent.inspiredPct, 2)} Vol%`],
       [`呼気終末濃度 Et(${AGENTS[s.agent.agent].label})`, `${fmt(s.agent.alveolarPct, 2)} Vol%`],

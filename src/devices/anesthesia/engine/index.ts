@@ -3,7 +3,7 @@ import { PHYSIOLOGY } from '../../../core/patient/params';
 import ventilator, { minuteStats, type VentState } from '../../ventilator/engine';
 import { initCircuit, inspiredCo2MmHg, physiologyFio2, stepCircuit, type CircuitState } from './circuit';
 import { ANES as K } from './params';
-import { isMachineMode, openVaporizer, toVentSettings, validateAnesthesiaSettings, type AnesthesiaSettings } from './adapter';
+import { aplFullyClosed, isMachineMode, setPeakPressureCmH2O, openVaporizer, toVentSettings, validateAnesthesiaSettings, type AnesthesiaSettings } from './adapter';
 import { initAgent, macOf, stepAgent, type AgentState } from './vaporizer';
 
 export * from './adapter';
@@ -17,9 +17,9 @@ export { ANES, ANES_RANGES } from './params';
  * 回路のガス収支と換気の制御だけ。換気の力学は人工呼吸器エンジンに設定を写して任せる（Atlan はピストン式で
  * 新鮮ガスが一回換気量に乗らないので、この共有が実機側からも支持される）。
  *
- * 段階 6d まで: 画面・用手換気（MAN/SPON）・O2 フラッシュ・O2 センサーの表示・気化器と麻酔薬（MAC）・
- * CO2 吸収剤の枯渇・回路外れ・酸素供給の途絶・O2 センサーの故障。
- * 無いもの: 回路のリークと余剰ガス排除の閉塞（圧の模型が要る）、始業点検（6e）、
+ * 段階 6d-2 まで: 画面・用手換気（MAN/SPON）・O2 フラッシュ・O2 センサーの表示・気化器と麻酔薬（MAC）・
+ * CO2 吸収剤の枯渇・回路外れ・酸素供給の途絶・O2 センサーの故障・回路のリーク・余剰ガス排除の閉塞・APL 弁の全閉。
+ * 無いもの: シナリオからのトラブル注入（6d-3）、始業点検（6e）、
  * アラームの発生遅延・格上げ・ラッチ（Phase 3c と共通の別 PR）。
  */
 export interface AnesthesiaState {
@@ -29,6 +29,8 @@ export interface AnesthesiaState {
   sensorFo2: number;
   /** 揮発性麻酔薬の濃度（回路・吸気・呼気終末） */
   agent: AgentState;
+  /** 回路に溜まった圧 cmH2O（段階 6d-2）。出口が塞がると上がり、解けると抜ける。PEEP と吸気圧に上乗せして効く */
+  backPressureCmH2O: number;
   /** 機器のトラブル（段階 6d）。画面やシナリオから注入する */
   faults: AnesthesiaFaults;
 }
@@ -42,9 +44,51 @@ export interface AnesthesiaFaults {
   o2SupplyFailed: boolean;
   /** O2 センサーの故障。表示が固まるだけで、患者が吸うガスは変わらない（設計案 §3） */
   o2SensorFailed: boolean;
+  /** 回路のリーク（段階 6d-2）。送ったガスの一部が患者に届かず、気道内圧も一回換気量も落ちる */
+  circuitLeak: boolean;
+  /** 余剰ガス排除（AGSS）の閉塞（段階 6d-2）。回路の出口が塞がり、新鮮ガスのぶん回路内圧が上がっていく */
+  exhaustBlocked: boolean;
 }
 
-export const NO_FAULTS: AnesthesiaFaults = { o2SupplyFailed: false, o2SensorFailed: false };
+export const NO_FAULTS: AnesthesiaFaults = { o2SupplyFailed: false, o2SensorFailed: false, circuitLeak: false, exhaustBlocked: false };
+
+/**
+ * 回路の出口が塞がっているか。余剰ガス排除の閉塞と、用手換気・自発呼吸で APL 弁を閉め切ることは同じこと
+ * （用手換気では APL 弁から余剰ガス排除へ抜けるので、どちらが塞がっても同じ）。
+ * 患者から回路が外れていれば、どちらにせよ大気に開いているので溜まらない
+ */
+export const outletBlocked = (s: AnesthesiaState, set: AnesthesiaSettings) =>
+  !s.vent.circuitOpen && (s.faults.exhaustBlocked || (!isMachineMode(set.mode) && aplFullyClosed(set)));
+
+/**
+ * 回路に溜められる圧の上限 cmH2O。内部の圧力リリーフバルブは回路内圧そのものに効くので、
+ * 機器がこの呼吸でかける圧（PEEP や吸気圧）を差し引いた残りまでしか溜められない
+ */
+export const maxBackPressureCmH2O = (set: AnesthesiaSettings) =>
+  Math.max(0, K.reliefPressureCmH2O.value - Math.max(setPeakPressureCmH2O(set), isMachineMode(set.mode) ? set.peepCmH2O : 0));
+
+/**
+ * 回路に溜まった圧 cmH2O を 1 ティック進める（段階 6d-2）。
+ * 出口が塞がっている間は、入ってくる新鮮ガスから患者が消費する酸素を引いたぶんが、
+ * 回路と肺のコンプライアンスを押し広げて圧になる（教育用の近似で、回路と肺の気量は厳密には分けていない）。
+ * 塞がりが解ければ圧は抜ける。
+ */
+function stepBackPressure(patient: { respiratory: { complianceMlPerCmH2O: number } }, s: AnesthesiaState, set: AnesthesiaSettings, freshGasLpm: number, dtS: number): number {
+  if (!outletBlocked(s, set)) return s.backPressureCmH2O * Math.exp(-dtS / K.circuitReleaseTauS.value);
+  const complianceLPerCmH2O = (K.circuitComplianceMlPerCmH2O.value + patient.respiratory.complianceMlPerCmH2O) / 1000;
+  // 漏れている回路は塞いでも圧が上がりきらない（漏れる流量と釣り合ったところで止まる）
+  const leakLps = s.faults.circuitLeak ? K.leakConductanceLpsPerCmH2O.value * s.backPressureCmH2O : 0;
+  const netLps = (freshGasLpm - PHYSIOLOGY.apneaVo2MlPerMin.value / 1000) / 60 - leakLps;
+  const next = s.backPressureCmH2O + (netLps / complianceLPerCmH2O) * dtS;
+  return Math.max(0, Math.min(maxBackPressureCmH2O(set), next));
+}
+
+/** 回路のリークを人工呼吸器エンジンに渡す患者の写しへ足す（Core の患者状態は書き換えない。MAN/SPON も含め全モードで効く） */
+function withLeak<P extends { respiratory: { leakLpsPerCmH2O?: number } }>(patient: P, faults: AnesthesiaFaults): P {
+  if (!faults.circuitLeak) return patient;
+  const r = patient.respiratory;
+  return { ...patient, respiratory: { ...r, leakLpsPerCmH2O: (r.leakLpsPerCmH2O ?? 0) + K.leakConductanceLpsPerCmH2O.value } };
+}
 
 /** 新鮮ガスの流量と酸素濃度（酸素フラッシュを押している間は純酸素を高流量で流す） */
 function freshGas(set: AnesthesiaSettings, faults: AnesthesiaFaults) {
@@ -92,6 +136,7 @@ const anesthesia: DeviceModule<AnesthesiaState, AnesthesiaSettings> = {
     sensorFo2: set.freshGasO2Pct / 100,
     agent: initAgent(openVaporizer(set)?.agent ?? 'sevoflurane'),
     faults: NO_FAULTS,
+    backPressureCmH2O: 0,
   }),
 
   validate: validateAnesthesiaSettings,
@@ -106,8 +151,11 @@ const anesthesia: DeviceModule<AnesthesiaState, AnesthesiaSettings> = {
   step(patient, s, set, dtMs) {
     // 麻酔薬は自発呼吸を用量依存性に抑える（教員判断 2026-12-24 §6-5: Core の生理式は変えず機器側で表す）。
     // 吸気努力を下げ、回数をやや上げるので分時換気量は下がる
-    const vent = ventilator.step(depressSpontaneous(patient, macNow(s, patient)), s.vent, toVentSettings(set), dtMs);
     const gas = freshGas(set, s.faults);
+    // 回路に溜まった圧は前のティックの値を使う（刻みは 5 ms なので遅れは見えない）
+    const backPressureCmH2O = stepBackPressure(patient, s, set, gas.flowLpm, dtMs / 1000);
+    const forEngine = withLeak(depressSpontaneous(patient, macNow(s, patient)), s.faults);
+    const vent = ventilator.step(forEngine, s.vent, toVentSettings(set, backPressureCmH2O), dtMs);
     const mvLpm = minuteVolumeLpm(vent, set);
     const circuit = stepCircuit(s.circuit, {
       freshGasFlowLpm: gas.flowLpm,
@@ -137,11 +185,11 @@ const anesthesia: DeviceModule<AnesthesiaState, AnesthesiaSettings> = {
       minuteVolumeLpm: mvLpm,
       vo2MlPerMin: PHYSIOLOGY.apneaVo2MlPerMin.value,
     }, dtS);
-    return { vent, circuit, sensorFo2, agent, faults: s.faults };
+    return { vent, circuit, sensorFo2, agent, faults: s.faults, backPressureCmH2O };
   },
 
   effects(patient, s, set) {
-    const base = ventilator.effects(patient, s.vent, toVentSettings(set));
+    const base = ventilator.effects(patient, s.vent, toVentSettings(set, s.backPressureCmH2O));
     // 患者が吸うのは新鮮ガスの設定値ではなく回路のガス。
     // 生理モデルへ渡す値だけ下限（MR-024）で頭打ちにし、測定値はそのまま書く（表示に生理の都合を持ち込まない）
     const measured = s.circuit.fo2Inspired;
@@ -195,6 +243,22 @@ const anesthesia: DeviceModule<AnesthesiaState, AnesthesiaSettings> = {
     // 『Atlan A350 取扱説明書』PDF p.247「inCO2 上昇」（中優先度）
     if (inspiredCo2MmHg(s.circuit) > K.fico2HighMmHg.value && !v.circuitOpen) {
       a.push({ code: 'FICO2_HIGH', priority: 'medium', label: '吸気 CO2 上昇（CO2 の再呼吸）' });
+    }
+    // 回路に圧が溜まったまま抜けない（『Atlan A350 取扱説明書』PDF p.256「気道内圧持続的上昇」、高優先度、
+    // 原因に余剰ガス排出システムの不良）。溜まるのに時間がかかるので、実機の「持続的」の判定時間は置いていない。
+    // 圧が上限を超えて吸気を打ち切るほうは PAW_HIGH が出す
+    if (s.backPressureCmH2O > K.sustainedPawMarginCmH2O.value) {
+      a.push({ code: 'PAW_SUSTAINED', priority: 'high', label: '気道内圧持続的上昇' });
+    }
+    // 内部の圧力リリーフバルブが開いた（同 p.252「圧力リリーフバルブ開放」、中優先度）
+    const maxBack = maxBackPressureCmH2O(set);
+    if (maxBack > 0 && s.backPressureCmH2O >= maxBack) {
+      a.push({ code: 'PRESSURE_RELIEF', priority: 'medium', label: '圧力リリーフバルブ開放' });
+    }
+    // 新鮮ガスが足りずリザーバが空になり、室内気が入ってきている
+    // （『Atlan A350 取扱説明書』PDF p.255「外気導入有効」、中優先度。実機の原因は換気バッグの残量不足・リーク）
+    if (s.circuit.entrainedLpm > 0 && !v.circuitOpen) {
+      a.push({ code: 'ROOM_AIR_ENTRAINMENT', priority: 'medium', label: '外気導入有効' });
     }
     // 『Atlan A350 取扱説明書』PDF p.251「O2 配管供給低下」（高優先度）
     if (s.faults.o2SupplyFailed) a.push({ code: 'O2_SUPPLY_LOW', priority: 'high', label: 'O2 配管供給低下' });
