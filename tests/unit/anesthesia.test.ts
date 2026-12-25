@@ -4,7 +4,7 @@ import { PHYSIOLOGY } from '../../src/core/patient/params';
 import { targets } from '../../src/core/patient/physiology';
 import { attach, prepare, setDeviceFault, setDeviceSettings, setDeviceState, tick, type Simulation } from '../../src/core/simulation';
 import anesthesia, {
-  ANESTHESIA_FAULTS, ANES, DEFAULT_ANESTHESIA_SETTINGS as DEF, absorberRemaining, exhaustAbsorber, initCircuit, inspiredCo2MmHg, macAtAge, openVaporizer, inspPhaseS, pauseS, physiologyFio2, replaceAbsorber, stepCircuit, toVentSettings,
+  ANESTHESIA_FAULTS, ANES, ANES_RANGES, CHECKOUT_MANUAL, DEFAULT_ANESTHESIA_SETTINGS as DEF, NO_FAULTS, leakDropCmH2O, runCheckout, absorberRemaining, exhaustAbsorber, initCircuit, inspiredCo2MmHg, macAtAge, openVaporizer, inspPhaseS, pauseS, physiologyFio2, replaceAbsorber, stepCircuit, toVentSettings,
   validateAnesthesiaSettings, type AnesthesiaSettings, type AnesthesiaState,
 } from '../../src/devices/anesthesia/engine';
 import monitor, { DEFAULT_MONITOR_SETTINGS } from '../../src/devices/monitor/engine';
@@ -830,5 +830,96 @@ describe('名前でのトラブル注入（段階 6d-3）', () => {
     }
     expect(() => setDeviceFault(start(), 'anesthesia', 'noSuchFault', true)).toThrow('無いトラブル');
     expect(() => setDeviceFault(start(), 'ventilator', 'leak', true)).toThrow('接続されていない');
+  });
+});
+
+describe('始業点検（段階 6e）', () => {
+  const checkout = (sim: Simulation, set: Partial<AnesthesiaSettings> = {}) => runCheckout(anesState(sim), { ...DEF, ...set });
+  const item = (sim: Simulation, id: string, set: Partial<AnesthesiaSettings> = {}) => checkout(sim, set).items.find((i) => i.id === id);
+
+  it('正常な麻酔器は全項目に合格し、圧低下は 0 になる', () => {
+    const r = checkout(start());
+    expect(r.passed).toBe(true);
+    expect(r.dropCmH2O).toBe(0);
+    expect(r.leakLpm).toBe(0);
+    expect(r.complianceMlPerCmH2O).toBe(ANES.circuitComplianceMlPerCmH2O.value);
+  });
+
+  it('リークがあると保持時間内の圧低下が許容値を超え、リーク量が出る', () => {
+    const sim = setDeviceFault(start(), 'anesthesia', 'leak', true);
+    const r = checkout(sim);
+    expect(r.dropCmH2O).toBeGreaterThan(ANES.checkoutMaxDropCmH2O.value);
+    // 導管 0.015 L/s/cmH2O × テスト圧 30 cmH2O × 60 s/min
+    expect(r.leakLpm).toBeCloseTo(ANES.leakConductanceLpsPerCmH2O.value * ANES.checkoutPressureCmH2O.value * 60, 6);
+    expect(item(sim, 'leak')?.ok).toBe(false);
+    expect(r.passed).toBe(false);
+  });
+
+  it('圧低下は許容値の境界で分かれる（リークの導管を変えて見る）', () => {
+    // 圧低下が許容値ちょうどになる導管を解析的に求め、その前後で判定が変わることを見る
+    const { checkoutPressureCmH2O: P, checkoutMaxDropCmH2O: D, checkoutHoldS: T, circuitComplianceMlPerCmH2O: C } = ANES;
+    const edge = (-Math.log(1 - D.value / P.value) * (C.value / 1000)) / T.value;
+    expect(leakDropCmH2O(edge)).toBeCloseTo(D.value, 6);
+    expect(leakDropCmH2O(edge * 0.9)).toBeLessThan(D.value);
+    expect(leakDropCmH2O(edge * 1.1)).toBeGreaterThan(D.value);
+    expect(leakDropCmH2O(0)).toBe(0);
+  });
+
+  it('回路が外れていれば圧をかけられず、リークも圧低下も測れない', () => {
+    const sim = setDeviceFault(setDeviceFault(start(), 'anesthesia', 'disconnect', true), 'anesthesia', 'leak', true);
+    const r = checkout(sim);
+    expect(item(sim, 'assembly')?.ok).toBe(false);
+    expect(item(sim, 'leak')?.ok).toBe(false);
+    expect(r.leakLpm).toBeNull();
+    expect(r.dropCmH2O).toBeNull();
+  });
+
+  it('用手換気で APL 弁を閉め切ったままだと、余剰ガス排除の項目で不合格になる', () => {
+    const closed = { mode: 'MAN' as const, aplCmH2O: ANES_RANGES.aplCmH2O[1] };
+    expect(item(start(), 'exhaust', closed)?.ok).toBe(false);
+    expect(item(start(), 'exhaust', { ...closed, aplCmH2O: 30 })?.ok).toBe(true);
+    // 器械換気では APL 弁を通らないので、上端のままでも塞がらない
+    expect(item(start(), 'exhaust', { mode: 'VC_CMV', aplCmH2O: ANES_RANGES.aplCmH2O[1] })?.ok).toBe(true);
+  });
+
+  it('CO2 吸収剤は破過の割合を境に判定が変わる', () => {
+    const atRemaining = (fraction: number) => runCheckout({
+      vent: { circuitOpen: false }, faults: NO_FAULTS,
+      circuit: { ...initCircuit(0.5), absorberUsedL: ANES.absorberCapacityL.value * (1 - fraction) },
+    }, DEF).items.find((i) => i.id === 'absorber');
+    const edge = ANES.absorberBreakthroughFraction.value;
+    expect(atRemaining(edge)?.ok).toBe(false);
+    expect(atRemaining(edge + 0.01)?.ok).toBe(true);
+  });
+
+  it('注入できるトラブルはどれか 1 項目で不合格になる（アラームを出さない O2 センサーの故障も見つかる）', () => {
+    const byFault: Record<string, string> = {
+      disconnect: 'assembly', leak: 'leak', exhaust: 'exhaust', o2supply: 'o2supply', o2sensor: 'o2meter', absorber: 'absorber',
+    };
+    // トラブルが増えたら点検の対応も足す（増やしただけで気づかないことを防ぐ）
+    expect(Object.keys(byFault).sort()).toEqual(Object.keys(ANESTHESIA_FAULTS).sort());
+    for (const [name, id] of Object.entries(byFault)) {
+      const sim = setDeviceFault(start(), 'anesthesia', name, true);
+      expect(checkout(sim).passed, name).toBe(false);
+      expect(item(sim, id)?.ok, name).toBe(false);
+      // 1 つのトラブルで落ちるのはその項目だけ（回路外れはリークも測れなくなる）
+      expect(checkout(sim).items.filter((i) => !i.ok).map((i) => i.id), name).toEqual(name === 'disconnect' ? ['assembly', 'leak'] : [id]);
+    }
+  });
+
+  it('点検しても機器の状態は変わらない（較正も吸収剤の交換もしない）', () => {
+    const sim = setDeviceFault(start(), 'anesthesia', 'o2sensor', true);
+    const before = anesState(sim);
+    runCheckout(before, DEF);
+    expect(anesState(sim)).toEqual(before);
+    expect(anesState(sim).faults.o2SensorFailed).toBe(true);
+  });
+
+  it('12 項目の番号は 1〜12 で重複が無く、自動判定の項目はそのどれかを指す', () => {
+    expect(CHECKOUT_MANUAL.map((m) => m.no)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+    const auto = new Set(CHECKOUT_MANUAL.filter((m) => m.by === 'auto').map((m) => m.no));
+    const items = runCheckout(anesState(start()), DEF).items;
+    expect(new Set(items.map((i) => i.id)).size).toBe(items.length);
+    for (const i of items) expect(auto.has(i.no), `${i.id} → 項目 ${i.no}`).toBe(true);
   });
 });

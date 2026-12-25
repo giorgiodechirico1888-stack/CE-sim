@@ -35,6 +35,15 @@ export const ANES = {
   circuitReleaseTauS: p(1, 's', 'unverified_placeholder', '閉塞が解けたあと回路に溜まった圧が抜ける時定数。出典は無い（MR-037）'),
   sustainedPawMarginCmH2O: p(5, 'cmH2O', 'unverified_placeholder', '回路に溜まった圧がこの値を超えたら「気道内圧持続的上昇」とする。実機にも同名のアラーム（高優先度、原因に余剰ガス排出システムの不良）がある（『Atlan A350 取扱説明書』PDF p.256）。閾値に出典は無い（MR-037、要専門家確認）'),
   leakConductanceLpsPerCmH2O: p(0.015, 'L/s/cmH2O', 'unverified_placeholder', '注入するリークの大きさ（気道内圧 1 cmH2O あたり漏れる流量）。人工呼吸器エンジンが患者側のリークに使う導管と同じ扱いで、回路のどこで漏れるかは区別しない。vent-sim のリーク患者の値（0.009）を参考にした教育用の仮値で、出典は無い（MR-037、要専門家確認）。既定の設定（VT 500 mL）では呼気一回換気量が 3 分の 1 ほどに落ち、分時換気量が既定の下限 3 L/min を割る「大きなリーク」の大きさにしてある'),
+  // 始業点検（段階 6e）。手順と値は『麻酔器の始業点検』（日本麻酔科学会、2022 年 10 月改訂第 6 版）PDF p.4 の
+  // 「患者呼吸回路、麻酔器内配管のリークテスト」A 一般的方法から。Atlan の自動リークテストは
+  // リーク・システムコンプライアンス・システム抵抗を測るが（『Atlan A350 取扱説明書』PDF p.110）、合否の値は未確認
+  checkoutPressureCmH2O: p(30, 'cmH2O', 'spec_verified', 'リークテストの保持圧。『麻酔器の始業点検』（日本麻酔科学会、2022 年 10 月改訂第 6 版）PDF p.4。Atlan の気化器のクイックリーク点検も 15〜30 hPa で安定させる（『Atlan A350 取扱説明書』PDF p.117。こちらは回路の一般のリークテストではない）'),
+  checkoutHoldS: p(30, 's', 'spec_verified', 'リークテストでガス供給を止めて圧を保持する時間（『麻酔器の始業点検』PDF p.4）'),
+  checkoutMaxDropCmH2O: p(5, 'cmH2O', 'spec_verified', '保持時間の間に許される圧低下（『麻酔器の始業点検』PDF p.4）。これを超えたらリークあり'),
+  // 次の 2 つは判定には使わず、リーク量の桁の目安として画面に出すだけ
+  leakNormalMlPerMin: p(150, 'mL/min', 'spec_verified', '呼吸回路のリークがこれ以下なら正常（『Atlan A350 取扱説明書』PDF p.116。同軸呼吸回路のホースごとの評価表）'),
+  leakRejectMlPerMin: p(500, 'mL/min', 'spec_verified', 'リークがこれを超える呼吸回路は使わない（再呼吸の危険。同 PDF p.116）。この教材が注入するリークはテスト圧で 27 L/min になり、この基準の約 54 倍'),
   // アラーム
   fico2HighMmHg: p(5, 'mmHg', 'unverified_placeholder', '吸気 CO2 の上限アラーム。実機にも「inCO2 上昇」（中優先度、原因にソーダライムの消耗・回路のリーク・新鮮ガス不足）がある（『Atlan A350 取扱説明書』PDF p.247）。循環式回路で吸気に CO2 が残るのは CO2 の再呼吸（『臨床麻酔科学書』PDF p.166）。何 mmHg で鳴らすかに出典は無い（MR-034、要専門家確認）'),
   peepLowMarginCmH2O: p(2, 'cmH2O', 'unverified_placeholder', '直近の呼吸の最高気道内圧が PEEP ＋ この値に届かなければ「PEEP/CPAP 低下」とする。実機にも同名のアラーム（中優先度、原因にリーク・回路外れ・新鮮ガス不足・バッグの閉塞）がある（『Atlan A350 取扱説明書』PDF p.252）。絶対値ではなく PEEP からの差で見ないと、PEEP を上げた状態のリークを見逃す。差の値に出典は無い（MR-034、要専門家確認）'),
