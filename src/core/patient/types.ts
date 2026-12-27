@@ -3,7 +3,7 @@
  * shortcut: TrackedValue（値＋出所＋仕様区分）は使わず数値のみ。仕様区分は params.ts 側で管理。UI でバッジを値ごとに出す段階で導入する。
  */
 export interface PatientState {
-  schemaVersion: '0.2.0';
+  schemaVersion: '0.3.0';
   tMs: number;
   demographics: {
     patientType: 'adult' | 'child' | 'neonate';
@@ -22,6 +22,8 @@ export interface PatientState {
     pawCmH2O?: number;
     flowLps?: number;
     volumeAboveFrcMl?: number;
+    /** 機能的残気量 mL（無呼吸中の酸素貯蔵。省略時は PHYSIOLOGY.apneaFrcMl） */
+    frcMl?: number;
     autoPeepCmH2O?: number;
     leakLpsPerCmH2O?: number;
     deadSpaceMl?: number;

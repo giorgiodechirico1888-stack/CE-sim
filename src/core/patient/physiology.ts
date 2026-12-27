@@ -35,9 +35,12 @@ export function saturation(po2MmHg: number): number {
 const o2Content = (po2MmHg: number) =>
   M.o2BindingMlPerG.value * M.hemoglobinGPerDl.value * saturation(po2MmHg) + M.o2SolubilityMlPerDlMmHg.value * po2MmHg;
 
-/** 無呼吸中の PAO2 低下速度 mmHg/s（MR-009） */
-export const apneaPao2FallMmHgPerS = () =>
-  (M.apneaVo2MlPerMin.value / 60) * M.alveolarGasConstMmHg.value / M.apneaFrcMl.value;
+/**
+ * 無呼吸中の PAO2 低下速度 mmHg/s（MR-009）。
+ * FRC は患者ごとに持てる（麻酔患者は下がる。段階 6g）。省略時は生理モデルの既定値
+ */
+export const apneaPao2FallMmHgPerS = (frcMl: number = M.apneaFrcMl.value) =>
+  (M.apneaVo2MlPerMin.value / 60) * M.alveolarGasConstMmHg.value / frcMl;
 
 /** PEEP 依存のシャント率。VS shunt() のうち患者タイプ分のみ */
 export function shuntFraction(r: PatientState['respiratory'], peepCmH2O: number): number {
@@ -68,7 +71,7 @@ export function targets(patient: PatientState, inp: PhysiologyInputs) {
     M.paco2MinMmHg.value, M.paco2MaxMmHg.value);
   // 肺胞気式は現在の PaCO2 を使う（vent-sim と同じ）
   // MR-009（教員判断 2026-12-07）: 無呼吸中は FRC の O2 が VO2 で消費され、PAO2 が VO2·713/FRC [mmHg/s] で下がる
-  const apneaDropMmHg = inp.apnea ? (inp.apneaDurationS ?? 0) * apneaPao2FallMmHgPerS() : 0;
+  const apneaDropMmHg = inp.apnea ? (inp.apneaDurationS ?? 0) * apneaPao2FallMmHgPerS(patient.respiratory.frcMl) : 0;
   const pAo2 = Math.max(M.pao2FloorMmHg.value,
     inp.fio2 * M.alveolarGasConstMmHg.value - g.paco2MmHg / M.respiratoryQuotient.value - apneaDropMmHg);
   const s = shuntFraction(patient.respiratory, inp.peepCmH2O);

@@ -759,3 +759,34 @@ test('麻酔器: 酸素の配管が途絶えてもボンベを開ければ吸入
   // 配管の原因は直っていないのでアラームは鳴り続ける
   await expect(alarms).toContainText('O2 配管供給低下');
 });
+
+test('麻酔器: 麻酔患者プリセットを選ぶと酸素化が下がり、PEEP を上げると戻る（段階 6g）', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.clock.install();
+  await page.goto('/');
+  await page.getByLabel('気道の機器（同時に 1 台）').selectOption('anesthesia');
+  const value = (label: string) => page.locator(`#patient-values dt:text-is("${label}") + dd`);
+  const spo2 = async () => Number(/\d+/.exec(await value('SpO2（患者）').innerText())?.[0]);
+  // 酸素を足していない状態で比べる（酸素を流すと、どちらの患者も 100% に張り付いて差が見えない）
+  await page.getByText('すべての設定とアラーム設定').click();
+  const air = async () => {
+    await page.getByLabel('新鮮ガス酸素濃度 [%]').fill('21');
+    await page.getByLabel('新鮮ガス流量 [L/min]').fill('6');
+    await page.getByLabel('吸入酸素濃度下限 [%]').fill('21');
+    await page.getByRole('button', { name: '設定を適用' }).click();
+    await advance(page, 180_000);
+  };
+  await air();
+  const normal = await spo2();
+
+  await page.locator('#anes-preset').selectOption('adult-anesthesia');
+  await air();
+  const anesthetized = await spo2();
+  expect(anesthetized).toBeLessThan(normal);
+
+  // 無気肺は PEEP で戻せる虚脱として扱っているので、PEEP を上げると酸素化が改善する
+  await page.getByLabel('PEEP [cmH2O]').fill('12');
+  await page.getByRole('button', { name: '設定を適用' }).click();
+  await advance(page, 180_000);
+  expect(await spo2()).toBeGreaterThan(anesthetized);
+});

@@ -47,7 +47,7 @@ const MODES: [AnesthesiaMode, string][] = [
 const BAGS: [BagStrength, string][] = [['weak', '弱'], ['mid', '中'], ['strong', '強']];
 const BAG_BADGE = `${BAGS.map(([k]) => bagPressureCmH2O(k)).join('/')} cmH2O 要確認`;
 const PRESET_LABELS: Record<string, string> = {
-  'adult-normal': '成人・正常肺', 'adult-ards-moderate': '成人・中等症 ARDS', 'adult-copd': '成人・COPD', 'adult-asthma': '成人・喘息',
+  'adult-normal': '成人・正常肺', 'adult-anesthesia': '成人・全身麻酔中（仰臥位）', 'adult-ards-moderate': '成人・中等症 ARDS', 'adult-copd': '成人・COPD', 'adult-asthma': '成人・喘息',
 };
 const NUMERIC_CODES: Record<string, string[]> = {
   '最高気道内圧 PIP': ['PAW_HIGH', 'PEEP_LOW'], '回路に溜まった圧（教育用）': ['PAW_SUSTAINED', 'PRESSURE_RELIEF'], '分時換気量 MV': ['MV_LOW', 'APNEA'], '吸入酸素濃度 FiO2': ['FIO2_LOW', 'O2_SUPPLY_LOW', 'ROOM_AIR_ENTRAINMENT'],
