@@ -1,3 +1,4 @@
+import { stepAlarms, type AlarmTrack } from './alarm';
 import type { Alarm, DeviceEffects, DeviceEvent, DeviceModule } from './device';
 import { TICK_MS } from './clock/clock';
 import { PHYSIOLOGY } from './patient/params';
@@ -16,6 +17,8 @@ export interface DeviceSlot {
   state: unknown;
   settings: unknown;
   alarms: Alarm[];
+  /** 発生遅延・格上げのための経過時間（段階 6f） */
+  alarmTrack: AlarmTrack;
 }
 
 export interface Simulation {
@@ -31,7 +34,7 @@ function checkSettings<T>(module: DeviceModule<unknown, T>, settings: T) {
 
 export function attach<S, T>(module: DeviceModule<S, T>, patient: PatientState, settings: T): DeviceSlot {
   checkSettings(module as DeviceModule<unknown, T>, settings);
-  return { module: module as DeviceModule<unknown, unknown>, state: module.init(patient, settings), settings, alarms: [] };
+  return { module: module as DeviceModule<unknown, unknown>, state: module.init(patient, settings), settings, alarms: [], alarmTrack: {} };
 }
 
 /**
@@ -87,9 +90,11 @@ function writeMeasurements(patient: PatientState, effects: DeviceEffects[]): Pat
 }
 
 function diffAlarms(id: string, before: Alarm[], after: Alarm[]): DeviceEvent[] {
-  const had = new Set(before.map((a) => a.code)), has = new Set(after.map((a) => a.code));
+  const had = new Map(before.map((a) => [a.code, a.priority])), has = new Set(after.map((a) => a.code));
+  // 優先度が上がったら（段階 6f の格上げ）もう一度 raise にする。出し直さないと、確認済みのまま
+  // 高優先度に変わったことが画面にもログにも残らない
   return [
-    ...after.filter((a) => !had.has(a.code)).map((a) => ({ type: 'device.alarm.raise' as const, payload: { device: id, ...a } })),
+    ...after.filter((a) => had.get(a.code) !== a.priority).map((a) => ({ type: 'device.alarm.raise' as const, payload: { device: id, ...a } })),
     ...before.filter((a) => !has.has(a.code)).map((a) => ({ type: 'device.alarm.clear' as const, payload: { device: id, code: a.code } })),
   ];
 }
@@ -101,9 +106,10 @@ export function tick(sim: Simulation, dtMs = TICK_MS): { sim: Simulation; events
   patient = writeMeasurements(patient, effects);
   const events: DeviceEvent[] = [];
   const withAlarms = devices.map((d) => {
-    const alarms = d.module.alarms(patient, d.state, d.settings);
+    const raw = d.module.alarms(patient, d.state, d.settings);
+    const { alarms, track } = stepAlarms(d.alarmTrack, raw, d.module.alarmPolicy, dtMs / 1000);
     events.push(...diffAlarms(d.module.id, d.alarms, alarms));
-    return { ...d, alarms };
+    return { ...d, alarms, alarmTrack: track };
   });
   return { sim: { tMs: sim.tMs + dtMs, patient, devices: withAlarms }, events };
 }
@@ -118,8 +124,9 @@ export function prepare(patient: PatientState, devices: DeviceSlot[], warmupMs =
   for (let t = 0; t < warmupMs; t += TICK_MS) ds = ds.map((d) => ({ ...d, state: d.module.step(patient, d.state, d.settings, TICK_MS) }));
   const effects = ds.map((d) => d.module.effects(patient, d.state, d.settings));
   const settled = writeMeasurements(settlePhysiology(patient, physiologyInputs(effects)), effects);
-  // alarms は空のまま返し、開始時点で出ているアラームも最初の tick で raise イベントにする
-  return { tMs: 0, patient: settled, devices: ds.map((d) => ({ ...d, state: d.module.settle?.(settled, d.state) ?? d.state, alarms: [] })) };
+  // alarms は空のまま返し、開始時点で出ているアラームも最初の tick で raise イベントにする。
+  // 発生遅延の時計も 0 から始める（実機も「患者の使用開始後」から数える。『Atlan A350 取扱説明書』PDF p.195）
+  return { tMs: 0, patient: settled, devices: ds.map((d) => ({ ...d, state: d.module.settle?.(settled, d.state) ?? d.state, alarms: [], alarmTrack: {} })) };
 }
 
 /** 機器の設定を変える（新しい Simulation を返す）。範囲外の設定は例外（信頼境界） */

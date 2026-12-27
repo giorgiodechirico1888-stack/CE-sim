@@ -1000,3 +1000,42 @@ describe('酸素ボンベと O2 流量計（段階 6e-2）', () => {
     expect(validateAnesthesiaSettings({ ...DEF, o2FlowLpm: 99 })).toContainEqual(expect.stringContaining('o2FlowLpm'));
   });
 });
+
+describe('アラームの発生遅延と格上げ（段階 6f）', () => {
+  const priority = (sim: Simulation, code: string) => (sim.devices[0]?.alarms ?? []).find((a) => a.code === code)?.priority;
+
+  it('無呼吸は高優先度のまま（実機の格上げ表はカプノメータの無呼吸の行で、これには当たらない）', () => {
+    const apnea = (seconds: number) => run(start({ mode: 'SPON', apneaS: 5 }), seconds);
+    expect(priority(apnea(30), 'APNEA')).toBe('high');
+    expect(priority(apnea(70), 'APNEA')).toBe('high');
+    expect(anesthesia.alarmPolicy?.APNEA).toBeUndefined();
+  }, 60_000);
+
+  it('吸気 CO2 上昇は条件が 15 秒続いてから出る', () => {
+    // 吸収剤を枯らし、吸気 CO2 が閾値を超えた時刻とアラームが出た時刻の差を測る
+    let sim = setDeviceState<AnesthesiaState>(start({ freshGasFlowLpm: 0.5 }), 'anesthesia', (st) => ({ ...st, circuit: exhaustAbsorber(st.circuit) }));
+    let crossedMs: number | null = null, raisedMs: number | null = null;
+    for (let i = 0; i < 120 * 200 && raisedMs === null; i++) {
+      sim = tick(sim).sim;
+      if (crossedMs === null && inspiredCo2MmHg(anesState(sim).circuit) > ANES.fico2HighMmHg.value) crossedMs = sim.tMs;
+      if (codes(sim).includes('FICO2_HIGH')) raisedMs = sim.tMs;
+    }
+    expect(crossedMs).not.toBeNull();
+    expect((raisedMs ?? 0) - (crossedMs ?? 0)).toBeCloseTo(ANES.gasAlarmDelayS.value * 1000, -2);
+  }, 60_000);
+
+  it('分時換気量下限はモード変更から 45 秒は出さない（実機の 45 秒抑止）', () => {
+    const low = start({ vtMl: 200, rrPerMin: 6, mvLoLpm: 3 });
+    // 数え始めは機器が動き出した時刻（準備の 12 秒を含む）で、実機の「患者の使用開始後」に当たる
+    expect(ANES.mvLowWarmupS.value).toBe(45);
+    expect(codes(run(low, 20))).not.toContain('MV_LOW');
+    expect(codes(run(low, 45))).toContain('MV_LOW');
+  }, 60_000);
+
+  it('PEEP/CPAP 低下は 45 秒を待たずに出る（回路外れに気づくのが遅れないように）', () => {
+    const open = run(setDeviceFault(start(), 'anesthesia', 'disconnect', true), 30);
+    expect(codes(open)).toContain('PEEP_LOW');
+  }, 60_000);
+
+
+});

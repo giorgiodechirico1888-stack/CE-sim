@@ -123,7 +123,8 @@ export class Session {
         const { sim, events } = tick(this.sim);
         this.sim = sim;
         for (const e of events) {
-          if (e.type === 'device.alarm.clear') this.acked.delete(`${String(e.payload.device)}:${String(e.payload.code)}`);
+          // 解除されたとき、優先度が上がって出し直されたとき（段階 6f）は、確認済みを外す
+          if (e.type === 'device.alarm.clear' || e.type === 'device.alarm.raise') this.acked.delete(`${String(e.payload.device)}:${String(e.payload.code)}`);
           this.bus?.publish(e.type, sim.tMs, e.payload);
         }
         if (this.bus && sim.tMs % VITAL_EVERY_MS === 0) this.bus.publish('patient.vital.sample', sim.tMs, { values: this.vitals(sim) });

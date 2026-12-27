@@ -53,7 +53,10 @@ export const ANES = {
   peepLowMarginCmH2O: p(2, 'cmH2O', 'unverified_placeholder', '直近の呼吸の最高気道内圧が PEEP ＋ この値に届かなければ「PEEP/CPAP 低下」とする。実機にも同名のアラーム（中優先度、原因にリーク・回路外れ・新鮮ガス不足・バッグの閉塞）がある（『Atlan A350 取扱説明書』PDF p.252）。絶対値ではなく PEEP からの差で見ないと、PEEP を上げた状態のリークを見逃す。差の値に出典は無い（MR-034、要専門家確認）'),
   fio2LowPct: p(30, '%', 'unverified_placeholder', '吸入酸素濃度の下限アラーム。麻酔器は警報付き酸素濃度計を備え、吸入酸素濃度が低いと警報する（『TEXT 麻酔・蘇生学 改訂4版』PDF p.220）。30% という数値自体に出典は無く、Atlan の工場出荷時の値も未確認（MR-029、教員の事後確認待ち）。新鮮ガス O2 を 21〜29% にするときは、この下限も下げないと鳴り続ける'),
   maxInspPauseS: p(2, 's', 'unverified_placeholder', '吸気ポーズの上限。人工呼吸器エンジンの EIP の検証済み範囲（VS DEF.EIP 0〜2 s）に合わせる'),
-  mvLowWarmupS: p(15, 's', 'edu_model', 'モード変更直後は分時換気量のアラームを出さない（人工呼吸器 VENT.alarmWarmupS と同じ）'),
+  mvLowWarmupS: p(45, 's', 'edu_model', '分時換気量低下アラームは患者の使用開始後・より大きな呼吸サポートへのモード変更後 45 秒経ってから出す（『Atlan A350 取扱説明書』PDF p.195）。この教材はモード変更の向きを区別せず、無呼吸アラームの後・吸気呼気ホールドの後の抑止も持たない（MR-027）'),
+  peepLowWarmupS: p(15, 's', 'edu_model', 'モード変更直後は PEEP/CPAP 低下を出さない（人工呼吸器 VENT.alarmWarmupS と同じ。実機の抑止時間は未確認、MR-027）'),
+  // 段階 6f。実機の遅延・格上げの表（『Atlan A350 取扱説明書』PDF p.196）
+  gasAlarmDelayS: p(15, 's', 'edu_model', 'ガス測定のアラームは「2 回の連続する呼吸相および 15 秒後」に出す（同 PDF p.196）。この教材は呼吸相を数えず 15 秒だけで判定する'),
 } as const satisfies Record<string, Param>;
 
 /**

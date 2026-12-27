@@ -1,3 +1,4 @@
+import type { AlarmPolicy } from './alarm';
 import type { PatientState } from './patient/types';
 import type { PhysiologyInputs } from './patient/physiology';
 
@@ -34,7 +35,10 @@ export interface DeviceModule<State, Settings> {
   /** dtMs だけ進めた新しい状態を返す。引数は変更しない */
   step(patient: PatientState, state: State, settings: Settings, dtMs: number): State;
   effects(patient: PatientState, state: State, settings: Settings): DeviceEffects;
+  /** いまアラームの条件を満たしているか。時間の勘定（遅延・格上げ）は alarmPolicy と Core が受け持つ */
   alarms(patient: PatientState, state: State, settings: Settings): Alarm[];
+  /** コードごとの発生遅延・優先度の格上げ（段階 6f）。書かないコードはそのまま出る */
+  alarmPolicy?: Record<string, AlarmPolicy>;
   /**
    * 注入できるトラブル（名前 → 内部状態の切り替え）。画面のスイッチとシナリオの timeline が使う。
    * 名前は manifest の faults と一致させる（`setDeviceFault` が知らない名前を拒否する）
