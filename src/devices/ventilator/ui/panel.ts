@@ -44,7 +44,7 @@ const ALARM_FIELDS: Field[] = [
 // PSV ではバックアップ換気（PC）だけが使う設定
 const BACKUP_KEYS: NumKey[] = ['pinspCmH2O', 'tiS', 'rrPerMin'];
 const PRESET_LABELS: Record<string, string> = {
-  'adult-normal': '成人・正常肺', 'adult-ards-moderate': '成人・中等症 ARDS', 'adult-copd': '成人・COPD', 'adult-asthma': '成人・喘息',
+  'adult-normal': '成人・正常肺', 'adult-anesthesia': '成人・全身麻酔中（仰臥位）', 'adult-ards-moderate': '成人・中等症 ARDS', 'adult-copd': '成人・COPD', 'adult-asthma': '成人・喘息',
 };
 const WAVE_LABELS: Record<Wave, string> = { square: '矩形波', decel: '漸減波', accel: '漸増波', sine: '正弦波' };
 // 自発呼吸（患者側の条件）。vent-sim のスライダー sEff・sRate と、PSV 選択時の自動設定に合わせる

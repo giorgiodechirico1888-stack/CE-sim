@@ -1,3 +1,4 @@
+import { PHYSIOLOGY } from './params';
 import type { PatientState } from './types';
 
 /**
@@ -6,7 +7,7 @@ import type { PatientState } from './types';
  * 抵抗は vent-sim の吸気側 Ri を代表値に採用（呼気側 Re は人工呼吸器移植時に extensions で扱う）。
  */
 const adultBase = (): PatientState => ({
-  schemaVersion: '0.2.0',
+  schemaVersion: '0.3.0',
   tMs: 0,
   // vent-sim PDEF: sex M, height 163 cm。体重は vent-sim の前提 60 kg
   demographics: { patientType: 'adult', sex: 'M', ageY: 60, heightCm: 163, weightKg: 60 },
@@ -54,6 +55,26 @@ export const PATIENT_PRESETS: Record<string, () => PatientState> = {
       shuntRecruitable: true,
       alveolarDeadSpaceFraction: 0.08,
       capnoPhase3Slope: 0.08,
+    };
+    return p;
+  },
+  /**
+   * 全身麻酔・仰臥位・筋弛緩の患者（段階 6g、MR-026）。
+   * 横隔膜の動きが制限されて FRC が約 10〜20% 下がり（『臨床麻酔科学書』PDF p.448。ここは中ほどの 15%）、
+   * 背側に無気肺ができて肺内シャントが増える（仰臥位で約 5%＝基準 PEEP 5 cmH2O での値。同 PDF p.450）。
+   * PEEP を上げると下限 2.5% に向かって戻る（同 PDF p.446〜448。実機のリクルートメント手技は表していない）。
+   * 代謝（VCO2 200 / VO2 250 mL/min）は教員判断 2026-12-24 のとおり固定のまま（MR-007）
+   */
+  'adult-anesthesia': () => {
+    const p = adultBase();
+    p.respiratory = {
+      ...p.respiratory,
+      frcMl: PHYSIOLOGY.apneaFrcMl.value * (1 - PHYSIOLOGY.anesthesiaFrcReductionFraction.value),
+      shuntBaseFraction: PHYSIOLOGY.anesthesiaShuntFraction.value,
+      shuntMinFraction: 0.025,
+      // ARDS のような急に虚脱する肺としては扱わない（true にすると PEEP 0 でシャントが 20% になり、
+      // 出典（仰臥位で約 5%）より強い主張になる。医学レビュー 2026-12-27、MR-026）
+      shuntRecruitable: false,
     };
     return p;
   },

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { createPatient, PATIENT_PRESETS } from '../../src/core/patient/presets';
-import { saturation, settlePhysiology, shuntFraction, stepPhysiology, type PhysiologyInputs } from '../../src/core/patient/physiology';
+import { apneaPao2FallMmHgPerS, saturation, settlePhysiology, shuntFraction, stepPhysiology, type PhysiologyInputs } from '../../src/core/patient/physiology';
 import { PHYSIOLOGY } from '../../src/core/patient/params';
 import { checkPatientState } from '../../src/core/registry/validate';
 import type { PatientState } from '../../src/core/patient/types';
@@ -185,5 +185,59 @@ describe('境界値・決定論', () => {
     const r = createPatient('adult-ards-moderate').respiratory;
     const s = [0, 3, 5, 8, 12, 20].map((peep) => shuntFraction(r, peep));
     for (const [i, v] of s.entries()) if (i > 0) expect(v).toBeLessThan(s[i - 1] ?? -Infinity);
+  });
+});
+
+describe('麻酔患者プリセット（段階 6g、MR-026）', () => {
+  const anes = () => createPatient('adult-anesthesia');
+  /** 無呼吸の前に FiO2 で定常化してから、無呼吸を seconds 秒続ける */
+  const apneaFrom = (p: PatientState, fio2: number, seconds: number) => {
+    const inp: PhysiologyInputs = { alveolarVentilationLpm: 5, fio2, peepCmH2O: 5, meanAirwayPressureCmH2O: 8, autoPeepCmH2O: 0, apnea: false };
+    let s = settlePhysiology(p, inp);
+    for (let i = 0; i < seconds; i++) s = stepPhysiology(s, { ...inp, apnea: true, apneaDurationS: i + 1 }, 1);
+    return s;
+  };
+
+  it('FRC が 15% 下がり、肺内シャントが増えている', () => {
+    const p = anes();
+    expect(p.respiratory.frcMl).toBeCloseTo(PHYSIOLOGY.apneaFrcMl.value * 0.85, 6);
+    expect(p.respiratory.shuntBaseFraction).toBe(0.05);
+    expect(p.respiratory.shuntRecruitable).toBe(false); // ARDS のような急な虚脱としては扱わない
+    expect(createPatient('adult-normal').respiratory.frcMl).toBeUndefined(); // ほかのプリセットは既定値のまま
+    expect(checkPatientState(p)).toBe(true); // 版を上げたスキーマ（0.3.0）に通る
+  });
+
+  it('FRC が小さいぶん、無呼吸で酸素が早く下がる', () => {
+    expect(apneaPao2FallMmHgPerS(anes().respiratory.frcMl)).toBeCloseTo(apneaPao2FallMmHgPerS() / 0.85, 6);
+    const seconds = 120;
+    const normal = createPatient('adult-normal');
+    // FRC だけを下げた患者（シャントの差を混ぜずに、FRC の配線が効いていることを見る）
+    const frcOnly = createPatient('adult-normal');
+    frcOnly.respiratory = { ...frcOnly.respiratory, frcMl: PHYSIOLOGY.apneaFrcMl.value * (1 - PHYSIOLOGY.anesthesiaFrcReductionFraction.value) };
+    expect(apneaFrom(frcOnly, 0.21, seconds).gasExchange.spo2Pct)
+      .toBeLessThan(apneaFrom(normal, 0.21, seconds).gasExchange.spo2Pct);
+    expect(apneaFrom(anes(), 0.21, seconds).gasExchange.spo2Pct)
+      .toBeLessThan(apneaFrom(normal, 0.21, seconds).gasExchange.spo2Pct);
+  });
+
+  it('前酸素化すると、同じ無呼吸でも酸素飽和度が保たれる', () => {
+    const air = apneaFrom(anes(), 0.21, 120), preOxygenated = apneaFrom(anes(), 1, 120);
+    expect(air.gasExchange.spo2Pct).toBeLessThan(90);
+    expect(preOxygenated.gasExchange.spo2Pct).toBeGreaterThan(95);
+  });
+
+  it('PEEP を上げると無気肺が戻ってシャントが下がる', () => {
+    const r = anes().respiratory;
+    expect(shuntFraction(r, 10)).toBeLessThan(shuntFraction(r, 5));
+    expect(shuntFraction(r, 20)).toBeLessThan(0.03); // 下限 2.5% に近づく
+    // PEEP 0 でも ARDS のようには跳ね上がらない（出典は仰臥位で約 5%）
+    expect(shuntFraction(r, 0)).toBeLessThan(0.1);
+    expect(shuntFraction(r, 0)).toBeGreaterThan(shuntFraction(createPatient('adult-normal').respiratory, 0));
+  });
+
+  it('同じ換気条件では、正常肺より酸素化が悪い', () => {
+    const inp: PhysiologyInputs = { alveolarVentilationLpm: 5, fio2: 0.5, peepCmH2O: 5, meanAirwayPressureCmH2O: 8, autoPeepCmH2O: 0, apnea: false };
+    expect(settlePhysiology(anes(), inp).gasExchange.pao2MmHg)
+      .toBeLessThan(settlePhysiology(createPatient('adult-normal'), inp).gasExchange.pao2MmHg);
   });
 });

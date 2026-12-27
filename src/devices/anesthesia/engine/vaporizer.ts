@@ -71,7 +71,12 @@ const clamp = (x: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, x
 
 export const initAgent = (agent: Agent): AgentState => ({ agent, circuitPct: 0, inspiredPct: 0, alveolarPct: 0 });
 
-/** 患者側の区画の容積 L（機能的残気量 ＋ 血液に溶ける分。血液／ガス分配係数が大きい薬ほど大きい） */
+/**
+ * 患者側の区画の容積 L（機能的残気量 ＋ 血液に溶ける分。血液／ガス分配係数が大きい薬ほど大きい）。
+ * shortcut: 機能的残気量は生理モデルの既定値のままで、患者ごとの frcMl（段階 6g）を見ていない。
+ * 麻酔患者は FRC が下がるぶん麻酔薬の立ち上がりも速くなるはずだが、取り込みの式を変えるのは
+ * CLAUDE.md の停止条件 1 に当たるので、教員の判断を待って寄せる（MR-026）
+ */
 export const distributionVolumeL = (agent: Agent) =>
   PHYSIOLOGY.apneaFrcMl.value / 1000 + AGENTS[agent].bloodGas * K.agentTissueVolumeL.value;
 
