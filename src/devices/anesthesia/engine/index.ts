@@ -282,6 +282,9 @@ const anesthesia: DeviceModule<AnesthesiaState, AnesthesiaSettings> = {
     if (v.plimCount > 0) a.push({ code: 'PAW_HIGH', priority: 'high', label: '気道内圧上限' });
     // 人工呼吸器の条件式（ventAlarms）と同じ。向こうにある「バックアップ換気中は出さない」の分岐は、
     // 麻酔器にバックアップ換気が無いので要らない（SPON では step で解除している）
+    // 段階 6f: 高優先度のまま。実機の格上げ表（『Atlan A350 取扱説明書』PDF p.196）に載る無呼吸は
+    // カプノメータの「アプニア(CO2 なし)」で、この教材のように呼吸が始まらないことで判定する
+    // 「アプニア(フローなし/圧力なし)」には格上げの行が無い。下げる根拠が無いので下げない（MR-027）
     if (v.t - v.lastStart - (v.phase === 'ehold' ? v.pt : 0) > set.apneaS) {
       a.push({ code: 'APNEA', priority: 'high', label: '無呼吸' });
     }
@@ -299,7 +302,7 @@ const anesthesia: DeviceModule<AnesthesiaState, AnesthesiaSettings> = {
     // 自発呼吸では機器が押さないので出さない。回路が外れていれば圧はかからない
     const pip = v.circuitOpen ? 0 : v.last?.PIP;
     const peepBase = isMachineMode(set.mode) ? set.peepCmH2O : 0;
-    if (set.mode !== 'SPON' && v.t - v.modeT > K.mvLowWarmupS.value && pip !== undefined && pip < peepBase + K.peepLowMarginCmH2O.value) {
+    if (set.mode !== 'SPON' && v.t - v.modeT > K.peepLowWarmupS.value && pip !== undefined && pip < peepBase + K.peepLowMarginCmH2O.value) {
       a.push({ code: 'PEEP_LOW', priority: 'medium', label: 'PEEP/CPAP 低下' });
     }
     // 『Atlan A350 取扱説明書』PDF p.247「inCO2 上昇」（中優先度）
@@ -335,6 +338,15 @@ const anesthesia: DeviceModule<AnesthesiaState, AnesthesiaSettings> = {
     // 機器が教えてくれるなら学ぶことが無くなる。気づく手立ては始業点検の 21% 較正（6e）と、
     // 新鮮ガスを変えても表示が動かないことに気づくこと（『TEXT 麻酔・蘇生学 改訂4版』PDF p.218）
     return a;
+  },
+
+  /**
+   * 発生遅延（段階 6f、『Atlan A350 取扱説明書』PDF p.196 のガス測定アラームの遅延）。
+   * 分時換気量下限の 45 秒抑止はモード変更からの時間で数えるので、alarms の中で見ている（同 p.195）。
+   * 中→高の格上げは、どのアラームに当たるか資料から確定できないので、どの機器にも付けていない（MR-027）
+   */
+  alarmPolicy: {
+    FICO2_HIGH: { delayS: K.gasAlarmDelayS.value },
   },
 };
 

@@ -42,12 +42,12 @@
     {
       "code": "APNEA",
       "priority": "high",
-      "source": "最後の呼吸開始から設定時間を超えたら。Atlan は発生遅延と中→高の格上げがあるが未実装（MR-027）"
+      "source": "最後の呼吸開始から設定時間を超えたら。実機の格上げ表（『Atlan A350 取扱説明書』PDF p.196）に載る無呼吸はカプノメータの「アプニア(CO2 なし)」で、呼吸が始まらないことで判定するこの教材の無呼吸には当たらないため、段階 6f でも高優先度のままにした（MR-027）"
     },
     {
       "code": "MV_LOW",
       "priority": "high",
-      "source": "分時換気量下限。Atlan は開始後 45 秒の抑止があるが未実装（MR-027）"
+      "source": "分時換気量下限。実機は患者の使用開始後・より大きな呼吸サポートへのモード変更後 45 秒は出さない（『Atlan A350 取扱説明書』PDF p.195）。段階 6f でモード変更からの 45 秒を入れた。無呼吸アラームの後・吸気呼気ホールドの後の 45 秒は表していない（MR-027）"
     },
     {
       "code": "FIO2_LOW",
@@ -62,7 +62,7 @@
     {
       "code": "FICO2_HIGH",
       "priority": "medium",
-      "source": "吸気 CO2 上限 5 mmHg。実機の「inCO2 上昇」（中優先度）に対応する（『Atlan A350 取扱説明書』PDF p.247）。吸気に CO2 が残るのは CO2 の再呼吸（『臨床麻酔科学書』PDF p.166）。閾値は未確認（MR-034）"
+      "source": "吸気 CO2 上限 5 mmHg。実機の「inCO2 上昇」（中優先度）に対応する（『Atlan A350 取扱説明書』PDF p.247）。吸気に CO2 が残るのは CO2 の再呼吸（『臨床麻酔科学書』PDF p.166）。閾値は未確認（MR-034）。段階 6f で発生遅延 15 秒を入れた（実機は「2 回の連続する呼吸相および 15 秒後」。同 PDF p.196。呼吸相は数えていない）"
     },
     {
       "code": "PAW_SUSTAINED",
@@ -100,7 +100,26 @@
       "source": "O2 スイッチが緊急時 O2 供給（Add. O2）のまま。実機の「\"Add. O2\" 有効」（中優先度、対処は流量調整弁を閉じて Aux. O2 に戻す）に対応する（『Atlan A350 取扱説明書』PDF p.245）"
     }
   ],
-  "settings": ["mode", "vtMl", "rrPerMin", "ieRatio", "inspPausePct", "pinspCmH2O", "peepCmH2O", "pmaxCmH2O", "freshGasFlowLpm", "freshGasO2Pct", "mvLoLpm", "apneaS", "fio2LoPct", "bagStrength", "aplCmH2O", "o2Flush", "sevofluranePct", "desfluranePct"],
+  "settings": [
+    "mode",
+    "vtMl",
+    "rrPerMin",
+    "ieRatio",
+    "inspPausePct",
+    "pinspCmH2O",
+    "peepCmH2O",
+    "pmaxCmH2O",
+    "freshGasFlowLpm",
+    "freshGasO2Pct",
+    "mvLoLpm",
+    "apneaS",
+    "fio2LoPct",
+    "bagStrength",
+    "aplCmH2O",
+    "o2Flush",
+    "sevofluranePct",
+    "desfluranePct"
+  ],
   "specStatus": "unverified_placeholder",
   "origin": "atlan-sim@d86fd3f（回路モデルの考え方。コードは CE-sim 向けに書き直し）",
   "disclaimer": "教育用モデル。実機の挙動・数値を保証しない。"
