@@ -697,8 +697,8 @@ test('麻酔器のシナリオ: timeline が吸収剤を枯らし、新鮮ガス
   await ackWhenRaised(alarms, '吸気 CO2 上昇', '麻酔器のアラームを確認');
   await ackWhenRaised(monAlarms, 'EtCO2 上限', 'モニタのアラームを確認');
 
-  // 新鮮ガス流量を分時換気量（6 L/min）以上に上げると再呼吸が止まる
-  await page.getByLabel('新鮮ガス流量 [L/min]').fill('6');
+  // 新鮮ガス流量を分時換気量（6 L/min）の 2 倍の 12 L/min 以上に上げる（正答の閾値。教員判断 2027-01-01、MR-038）
+  await page.getByLabel('新鮮ガス流量 [L/min]').fill('12');
   await page.getByRole('button', { name: '設定を適用', exact: true }).click();
   await advance(page, 240_000);
   await expect(alarms).not.toContainText('吸気 CO2 上昇');

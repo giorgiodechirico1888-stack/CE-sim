@@ -145,7 +145,13 @@ describe('シナリオ anesthesia-absorber-exhausted（段階 6d-3）', () => {
   const codes = (x: Played, i: number) => (x.sim.devices[i]?.alarms ?? []).map((a) => a.code);
   const paco2 = (x: Played) => x.sim.patient.gasExchange.paco2MmHg;
 
-  it('60 秒で吸収剤が枯れ、吸気 CO2 と PaCO2 が上がる。新鮮ガス流量を分時換気量以上に上げると戻る', () => {
+  it('MR-038: 新鮮ガス流量の正答は 12 L/min 以上（分時換気量 6 L/min の 2 倍。教員判断 2027-01-01）', () => {
+    const raw = JSON.parse(readFileSync('scenarios/anesthesia-absorber-exhausted.json', 'utf-8')) as { checklist: { id: string; event: string }[]; status: string };
+    expect(raw.checklist.find((c) => c.id === 'raise-flow')?.event).toBe('device.setting.change:anesthesia.freshGasFlowLpm>=12');
+    expect(raw.status).toBe('draft');
+  });
+
+  it('60 秒で吸収剤が枯れ、吸気 CO2 と PaCO2 が上がる。新鮮ガス流量を上げると戻る', () => {
     const before = play(start(), 60);
     expect(absorberRemaining((before.sim.devices[0]?.state as AnesthesiaState).circuit)).toBeGreaterThan(0.9);
     expect(codes(before, 0)).toEqual([]);
@@ -159,8 +165,8 @@ describe('シナリオ anesthesia-absorber-exhausted（段階 6d-3）', () => {
     const later = play(worse, 120);
     expect(codes(later, 1)).toContain('ETCO2_HIGH');
 
-    // 採点項目 raise-flow が成り立つ: 6 L/min に上げると再呼吸が止まり PaCO2 が下がる
-    const fixed = play({ ...later, sim: setDeviceSettings<AnesthesiaSettings>(later.sim, 'anesthesia', (s) => ({ ...s, freshGasFlowLpm: 6 })) }, 240);
+    // 採点項目 raise-flow が成り立つ: 正答の閾値 12 L/min（分時換気量の 2 倍、MR-038）に上げると再呼吸が止まり PaCO2 が下がる
+    const fixed = play({ ...later, sim: setDeviceSettings<AnesthesiaSettings>(later.sim, 'anesthesia', (s) => ({ ...s, freshGasFlowLpm: 12 })) }, 240);
     expect(inspiredCo2MmHg((fixed.sim.devices[0]?.state as AnesthesiaState).circuit)).toBeLessThan(1);
     expect(paco2(fixed)).toBeLessThan(paco2(later) - 20);
     expect(codes(fixed, 0)).toEqual([]);
