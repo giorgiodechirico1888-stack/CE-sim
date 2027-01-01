@@ -261,6 +261,10 @@ const anesthesia: DeviceModule<AnesthesiaState, AnesthesiaSettings> = {
       physiology: {
         ...base.physiology,
         fio2: physiologyFio2(measured),
+        // MR-037（教員判断 2027-01-01）: 回路に溜まった圧（余剰ガス排除の閉塞・APL 弁の閉め切り）は、
+        // シャント率の計算に渡す PEEP に入れない。入れると過圧ほど酸素化が良く計算され、向きが逆になる。
+        // 平均気道内圧と auto-PEEP（血圧を下げる側）には溜まった圧を入れたまま
+        peepCmH2O: s.vent.circuitOpen ? 0 : toVentSettings(set).peepCmH2O,
         anestheticMac: mac,
         // 回路外れの間は吸気も回路から来ないので、再呼吸は起きない
         inspiredCo2MmHg: s.vent.circuitOpen ? 0 : inspiredCo2MmHg(s.circuit),
