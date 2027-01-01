@@ -701,6 +701,19 @@ describe('圧のトラブル（段階 6d-2）', () => {
     expect(codes(blocked)).toContain('PAW_SUSTAINED');
   });
 
+  it('MR-037: 回路に溜まった圧はシャント率の計算に使わない（過圧ほど酸素化が良くはならない）', () => {
+    const phys = (sim: Simulation) =>
+      anesthesia.effects(sim.patient, anesState(sim), sim.devices[0]?.settings as AnesthesiaSettings).physiology ?? {};
+    const base = run(start({}, 'adult-anesthesia'), 60);
+    const blocked = run(fault(base, { exhaustBlocked: true }), 60);
+    expect(back(blocked)).toBeGreaterThan(ANES.sustainedPawMarginCmH2O.value);
+    // シャントの計算に渡る PEEP は設定のまま
+    expect(phys(blocked).peepCmH2O).toBe(DEF.peepCmH2O);
+    expect(blocked.patient.respiratory.shuntFraction ?? -1).toBeCloseTo(base.patient.respiratory.shuntFraction ?? -2, 6);
+    // 平均気道内圧（血圧を下げる側）には溜まった圧を入れたまま
+    expect(phys(blocked).meanAirwayPressureCmH2O ?? 0).toBeGreaterThan((phys(base).meanAirwayPressureCmH2O ?? 0) + 10);
+  });
+
   it('詰まりを直すと溜まった圧が抜け、アラームも消える', () => {
     const blocked = run(fault(run(start(), 60), { exhaustBlocked: true }), 60);
     const fixed = run(fault(blocked, { exhaustBlocked: false }), 30);
